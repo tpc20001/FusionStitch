@@ -109,7 +109,7 @@ def main():
                 zf.writestr("FusionStitch/tools/ffmpeg/放 ffmpeg.exe 和 ffprobe.exe.txt",
                             "請把支援 NVENC 的 ffmpeg.exe、ffprobe.exe 放在這個資料夾（從舊的 FusionStitch\\tools\\ffmpeg 複製過來即可）。\n")
         files.update(shell=sp, full=fp)
-    ck = out / "FS_安裝檢查.zip"                              # 單獨下載：解壓縮到 FusionStitch 資料夾裡
+    ck = out / "FS_SetupCheck.zip"                              # 單獨下載：解壓縮到 FusionStitch 資料夾裡
     with zipfile.ZipFile(ck, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("安裝檢查.bat", SETUP_BAT)
         zf.write(APP / "setup_check.ps1", "app/setup_check.ps1")

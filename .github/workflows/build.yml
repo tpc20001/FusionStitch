@@ -133,5 +133,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v${{ steps.v.outputs.ver }}" out/FS_V*_Update.zip out/FS_Shell_L*.zip out/FusionStitch_Full_V*.zip out/FS_安裝檢查.zip out/update.json \
+          gh release create "v${{ steps.v.outputs.ver }}" out/FS_V*_Update.zip out/FS_Shell_L*.zip out/FusionStitch_Full_V*.zip out/FS_SetupCheck.zip out/update.json \
             --repo "${{ steps.r.outputs.repo }}" --title "FusionStitch V${{ steps.v.outputs.ver }}" --notes-file out/notes.md --latest
