@@ -53,7 +53,21 @@ def _failed() -> dict:
             _S["failed"] = json.loads((_dir() / "failed.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             _S["failed"] = {}
+        if _S["failed"].get("_ff") != _ff_stamp():      # FFmpeg 換過（重新下載、被 Windows 擋過後放行）→ 全部重試
+            _S["failed"] = {"_ff": _ff_stamp()}
     return _S["failed"]
+
+
+def _ff_stamp() -> str:
+    try:
+        st = os.stat(ff.FFMPEG)
+        return f"{st.st_size}:{int(st.st_mtime)}"
+    except OSError:
+        return ""
+
+
+class NoFFmpeg(OSError):
+    """ffmpeg.exe 根本跑不起來（被 Windows 智慧型應用程式控制／防毒擋住、檔案壞掉）：不是影片的問題，不記成失敗."""
 
 
 def _save_failed():
@@ -149,6 +163,8 @@ def _make(out: Path, c: dict):
         try:
             _make_at(out, srcs, t)
             return
+        except NoFFmpeg:
+            raise
         except subprocess.TimeoutExpired:
             last = "讀取逾時（檔案可能損壞）"
         except OSError as e:
@@ -166,7 +182,12 @@ def _make_at(out: Path, srcs: list, t: float):
         fc = f"[0:v]scale={EACH}:{EACH}"
     tmp = out.with_suffix(".tmp.jpg")
     cmd += ["-filter_complex", fc, "-frames:v", "1", "-q:v", "5", str(tmp)]
-    r = subprocess.run(cmd, capture_output=True, timeout=90, creationflags=ff.NO_WINDOW)
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=90, creationflags=ff.NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise
+    except OSError as e:
+        raise NoFFmpeg(f"ffmpeg 跑不起來：{e}") from e
     if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size < 500:
         tmp.unlink(missing_ok=True)
         raise OSError(r.stderr.decode(errors="replace").strip()[-200:] or "沒有畫面")
@@ -183,6 +204,8 @@ def _loop():
         try:
             if not out.exists():
                 _make(out, c)
+        except NoFFmpeg as e:
+            core.log(f"framepair {out.name}: {e}（不記成這支影片的問題）")
         except Exception as e:
             _failed()[out.name] = str(e) or "讀不到畫面"
             _save_failed()

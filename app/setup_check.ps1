@@ -7,6 +7,23 @@ $ErrorActionPreference = "Continue"
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $App  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Root = Split-Path -Parent $App
+if (-not (Test-Path (Join-Path $Root "FusionStitch.exe"))) {
+    # 單獨下載的檢查包被解壓縮在別的地方：找真正的 FusionStitch 資料夾
+    $cand = @()
+    foreach ($b in @("$env:USERPROFILE\Downloads", "$env:USERPROFILE\Desktop", "$env:USERPROFILE\Documents", "C:\", "D:\", "E:\")) {
+        if (Test-Path $b) { $cand += Get-ChildItem $b -Filter FusionStitch.exe -Recurse -Depth 3 -File -ErrorAction SilentlyContinue }
+    }
+    $cand = $cand | Sort-Object LastWriteTime -Descending
+    Write-Host "這個檢查沒有放在 FusionStitch 資料夾裡（$Root）。" -ForegroundColor Yellow
+    if ($cand) {
+        $i = 1; foreach ($c in $cand) { Write-Host "  $i. $($c.DirectoryName)"; $i++ }
+        $k = Read-Host "要檢查哪一個？輸入號碼（直接 Enter = 1）"
+        if (-not $k) { $k = 1 }
+        $Root = $cand[[int]$k - 1].DirectoryName
+    } else {
+        $Root = (Read-Host "找不到 FusionStitch.exe，請把 FusionStitch 資料夾拖進來再按 Enter").Trim().Trim('"')
+    }
+}
 $Log  = Join-Path $Root "LOG"
 New-Item -ItemType Directory -Force $Log | Out-Null
 $Rep  = Join-Path $Log "安裝檢查報告.txt"
@@ -29,6 +46,7 @@ function Run($exe, $argList, $sec = 30) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
         $p = Start-Process -FilePath $exe -ArgumentList $argList -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+        $null = $p.Handle          # 不先拿 Handle，PowerShell 5.1 之後讀不到結束代碼（會變空白，被誤判成失敗）
         $done = $p.WaitForExit($sec * 1000)
         if (-not $done) { try { $p.Kill() } catch {} }
         $p.WaitForExit(2000) | Out-Null
@@ -72,6 +90,15 @@ try {
     }
     if ($n) { OK "解除了 $n 個檔案的「來自網際網路」封鎖" } else { OK "檔案沒有被封鎖" }
 } catch { WARN "解除封鎖失敗：$_" }
+
+# Windows 11「智慧型應用程式控制」會擋沒有數位簽章的 ffmpeg.exe（擋了之後縮圖、轉檔全部失敗）
+try {
+    $sac = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -ErrorAction Stop).VerifiedAndReputablePolicyState
+    if ($sac -eq 1 -or $sac -eq 2) {
+        BAD "Windows「智慧型應用程式控制」是$(if ($sac -eq 1) { '開啟' } else { '評估' })狀態，會擋住 ffmpeg"
+        Say "        → 開始 → Windows 安全性 → 應用程式與瀏覽器控制 → 智慧型應用程式控制 → 關閉（Defender 防毒照常保護）" "Yellow"
+    } else { OK "智慧型應用程式控制：關閉（不會擋 ffmpeg）" }
+} catch {}
 
 # ---------------------------------------------------------------- 2. FFmpeg
 Head "2. FFmpeg"
@@ -148,6 +175,26 @@ if ($ffok) {
     $t = Run $FF "-hide_banner -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=30 -t 2 -c:v libx264 -preset veryfast -f null -" 60
     if ($t.code -eq 0) { OK "CPU 試轉：成功（$($t.ms) ms）" } else { BAD "CPU 試轉也失敗：$($t.out.Trim())" }
 }
+
+# 筆電（NVIDIA＋Intel 內顯）：讓 FusionStitch 用 NVIDIA 那張
+try {
+    $gs = @(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name })
+    if (($gs -match "NVIDIA") -and ($gs -match "Intel|AMD Radeon\(TM\) Graphics")) {
+        $exe = Join-Path $Root "FusionStitch.exe"
+        $k = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"
+        $cur = (Get-ItemProperty $k -ErrorAction SilentlyContinue).$exe
+        if ($cur -eq "GpuPreference=2;") { OK "FusionStitch 已設定用 NVIDIA 顯示卡（高效能）" }
+        else {
+            New-Item -Path $k -Force -ErrorAction SilentlyContinue | Out-Null
+            New-ItemProperty -Path $k -Name $exe -Value "GpuPreference=2;" -PropertyType String -Force | Out-Null
+            OK "這台有兩張顯示卡：已設定 FusionStitch 用 NVIDIA（高效能），下次開程式生效"
+        }
+    }
+} catch { WARN "設定高效能顯示卡失敗：$_" }
+
+# 之前 ffmpeg 被擋時記下來的「讀不到畫面」清掉，讓程式重新讀
+$fj = Join-Path $Root "Package\thumbs\pair\failed.json"
+if (Test-Path $fj) { Remove-Item $fj -Force -ErrorAction SilentlyContinue; OK "清掉之前記下的「讀不到畫面」（下次開程式會重新讀）" }
 
 # ---------------------------------------------------------------- 4. VC++ 執行環境
 Head "4. Microsoft VC++ 執行環境"
