@@ -24,6 +24,9 @@ APP = ROOT / "app"
 EXE = "FusionStitch.exe"
 
 
+SETUP_BAT = '@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\\setup_check.ps1"\r\npause\r\n'
+
+
 def app_version():
     return re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', (APP / "core.py").read_text(encoding="utf-8"), re.M).group(1)
 
@@ -97,6 +100,7 @@ def main():
                 zf.write(f, "FusionStitch/app/" + f.name)
             for n in ("UPDATE", "LOG", "Package", "tools/ffmpeg"):
                 zf.writestr(f"FusionStitch/{n}/", "")
+            zf.writestr("FusionStitch/安裝檢查.bat", SETUP_BAT)       # 🩺 新電腦／重灌後檢查環境
             fd = Path(a.ffmpeg) if a.ffmpeg else None
             if fd and (fd / "ffmpeg.exe").exists() and (fd / "ffprobe.exe").exists():
                 for n in ("ffmpeg.exe", "ffprobe.exe"):           # 新電腦解壓縮就能用（2026-11-30 起）
@@ -105,6 +109,10 @@ def main():
                 zf.writestr("FusionStitch/tools/ffmpeg/放 ffmpeg.exe 和 ffprobe.exe.txt",
                             "請把支援 NVENC 的 ffmpeg.exe、ffprobe.exe 放在這個資料夾（從舊的 FusionStitch\\tools\\ffmpeg 複製過來即可）。\n")
         files.update(shell=sp, full=fp)
+    ck = out / "FS_安裝檢查.zip"                              # 單獨下載：解壓縮到 FusionStitch 資料夾裡
+    with zipfile.ZipFile(ck, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("安裝檢查.bat", SETUP_BAT)
+        zf.write(APP / "setup_check.ps1", "app/setup_check.ps1")
 
     try:
         C = json.loads((APP / "CHANGELOG.json").read_text(encoding="utf-8"))

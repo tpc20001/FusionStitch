@@ -3636,6 +3636,8 @@ class LogPage(QWidget):
         top = QHBoxLayout()
         t = QLabel("LOG 與問題"); t.setObjectName("title"); top.addWidget(t, 1)
         b = QPushButton("開啟 LOG 資料夾"); b.clicked.connect(lambda: os.startfile(core.LOG_DIR)); top.addWidget(b)
+        b = QPushButton("🩺 安裝檢查"); b.setToolTip("檢查並補裝 FFmpeg、顯示卡驅動、VC++、Tailscale，試讀素材；結果寫在 LOG\\安裝檢查報告.txt")
+        b.clicked.connect(run_setup_check); top.addWidget(b)
         b = QPushButton("重新整理"); b.clicked.connect(self.refresh); top.addWidget(b)
         l.addLayout(top)
         self.files = QComboBox(); self.files.currentIndexChanged.connect(self.show_file); l.addWidget(self.files)
@@ -3661,6 +3663,22 @@ class LogPage(QWidget):
 
 
 # ======================================================================== main window
+def run_setup_check():
+    """🩺 開一個 PowerShell 視窗跑 app\\setup_check.ps1（順便把 安裝檢查.bat 放到 FusionStitch 資料夾）."""
+    ps = core.APP_DIR / "setup_check.ps1"
+    try:
+        bat = core.ROOT / "安裝檢查.bat"
+        if not bat.exists():
+            bat.write_bytes(b'@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\\setup_check.ps1"\r\npause\r\n')
+    except OSError:
+        pass
+    if not ps.exists():
+        QMessageBox.warning(None, "安裝檢查", "找不到 app\\setup_check.ps1，請先更新程式")
+        return
+    subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-File", str(ps)],
+                     creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, adopt: dict | None = None):
         super().__init__()
