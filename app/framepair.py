@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import core
@@ -40,9 +41,14 @@ def _shared() -> dict:
 _S = _shared()
 
 
+_PF: dict = {}          # 原檔路徑 → (時間, 縮圖檔名)：快速轉檔頁每秒都會問，不要每次都去讀硬碟
+
+
 def _dir() -> Path:
     d = core.PACKAGE_DIR / "thumbs" / "pair"
-    d.mkdir(parents=True, exist_ok=True)
+    if not _PF.get("_dir"):
+        d.mkdir(parents=True, exist_ok=True)
+        _PF["_dir"] = True
     return d
 
 
@@ -84,11 +90,15 @@ def path_for(clip: dict) -> Path | None:
     files = clip.get("front") or clip.get("back") or []
     if not files:
         return None
+    c = _PF.get(files[0])
+    if c and time.time() - c[0] < 60:
+        return _dir() / c[1]
     try:
         st = os.stat(files[0])
     except OSError:
         return None
     tag = hashlib.sha1(f"{os.path.abspath(files[0]).lower()}|{st.st_size}|{int(st.st_mtime)}".encode()).hexdigest()[:16]
+    _PF[files[0]] = (time.time(), f"{tag}.jpg")
     return _dir() / f"{tag}.jpg"
 
 

@@ -3782,6 +3782,12 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, lambda: self._adopt(adopt))
         elif cfg("last_folder") and os.path.isdir(cfg("last_folder")) and __import__("clips").has_clips(cfg("last_folder")):
             QTimer.singleShot(100, lambda: self.library.scan(cfg("last_folder")))
+        try:
+            import freezewatch          # 🧊 畫面卡住時記下卡在哪（LOG\\freeze_log.txt）
+            freezewatch.start()
+            sys.setswitchinterval(0.002)  # 背景轉檔很忙時，畫面執行緒比較快輪到
+        except Exception as e:
+            core.log(f"freezewatch: {e}")
 
     # ---- navigation
     def go(self, page):
