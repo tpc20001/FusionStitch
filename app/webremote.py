@@ -48,6 +48,16 @@ self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate')return;
   e.respondWith(fetch(e.request).catch(()=>new Response('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><body style="margin:0;background:#0e1116;color:#e8ecf2;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center"><div><h2>連不到電腦</h2><p style="color:#8994a4">請確認電腦與 FusionStitch 開著、<br>手機的 Tailscale 已連線</p><button onclick="location.reload()" style="padding:12px 24px;border:0;border-radius:10px;background:#e51e63;color:#fff;font-size:16px">重試</button></div>',{headers:{'Content-Type':'text/html; charset=utf-8'}})));});
 """
+def _login(msg: str) -> str:
+    page = LOGIN % msg
+    try:
+        import pcbadge          # 圖示、App 名字跟著這台電腦的徽章
+        page = pcbadge.personalize(page)
+    except Exception:
+        pass
+    return page
+
+
 CODE = core.APP_VERSION          # the running server is replaced when the program code changes (hot update)
 
 
@@ -217,25 +227,41 @@ class Remote:
                 return f"fs={token}" in c
 
             def do_GET(self):
-                if self.path == "/manifest.webmanifest":
-                    return self._send(200, MANIFEST, "application/manifest+json; charset=utf-8")
-                if self.path == "/icon.svg":
+                pth = self.path.split("?", 1)[0]
+                if pth == "/manifest.webmanifest":
+                    try:
+                        import pcbadge
+                        mf = json.dumps(pcbadge.manifest(json.loads(MANIFEST)), ensure_ascii=False)
+                    except Exception:
+                        mf = MANIFEST
+                    return self._send(200, mf, "application/manifest+json; charset=utf-8")
+                if pth == "/icon.svg":
                     return self._send(200, ICON, "image/svg+xml")
-                if self.path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon-512-maskable.png"):
+                if pth in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon-512-maskable.png"):
                     import base64
                     import webicons
                     b64 = {"/icon-192.png": webicons.ICON_192, "/icon-512.png": webicons.ICON_512,
-                           "/icon-512-maskable.png": webicons.ICON_512_MASK}.get(self.path, webicons.ICON_180)
-                    return self._send(200, base64.b64decode(b64), "image/png")
+                           "/icon-512-maskable.png": webicons.ICON_512_MASK}.get(pth, webicons.ICON_180)
+                    png = base64.b64decode(b64)
+                    try:
+                        import pcbadge          # 🖥 電腦小徽章
+                        png = pcbadge.icon_png(png, maskable=pth.endswith("maskable.png"))
+                    except Exception:
+                        pass
+                    return self._send(200, png, "image/png")
                 if self.path == "/sw.js":
                     return self._send(200, SW, "text/javascript; charset=utf-8", {"Service-Worker-Allowed": "/"})
                 if not self._authed():
-                    return self._send(200 if self.path == "/" else 401, LOGIN % "")
+                    return self._send(200 if self.path == "/" else 401, _login(""))
                 u = urllib.parse.urlsplit(self.path)
                 qs = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
                 if u.path in ("/", "/index.html"):
                     import webpc_page
-                    return self._send(200, webpc_page.PAGE)
+                    try:
+                        import pcbadge
+                        return self._send(200, pcbadge.personalize(webpc_page.PAGE))
+                    except Exception:
+                        return self._send(200, webpc_page.PAGE)
                 if u.path == "/api/status":
                     return self._json(remote.status())
                 if u.path == "/api/file":
@@ -308,7 +334,7 @@ class Remote:
                     if (body.get("pin") or [""])[0].strip() == remote.pin():
                         return self._send(303, "", headers={"Location": "/", "Set-Cookie": f"fs={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"})
                     time.sleep(1.0)                                     # slow down guessing
-                    return self._send(200, LOGIN % '<p style="color:#ff6577">PIN 不正確</p>')
+                    return self._send(200, _login('<p style="color:#ff6577">PIN 不正確</p>'))
                 if not self._authed():
                     return self._json({"ok": False, "message": "請先登入"}, 401)
                 if self.path.startswith("/api/update/upload"):

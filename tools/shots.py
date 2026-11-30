@@ -27,6 +27,18 @@ def pump(sec):
         time.sleep(0.02)
 
 
+try:                                  # 🖥 電腦小徽章：三種電腦名字的圖示
+    import base64, webicons, pcbadge
+    for h in ("DESKTOP-K3J9", "The-Tower", "Kitchen-PC"):
+        os.environ["COMPUTERNAME"] = h
+        pcbadge._CACHE.clear()
+        (out / f"icon_{h}.png").write_bytes(pcbadge.icon_png(base64.b64decode(webicons.ICON_512)))
+        (out / f"icon_{h}_mask.png").write_bytes(pcbadge.icon_png(base64.b64decode(webicons.ICON_512_MASK), True))
+        print("icon", h, pcbadge.badge(), flush=True)
+    os.environ["COMPUTERNAME"] = "The-Tower"
+except Exception as e:
+    print("icon fail", e, flush=True)
+
 win = A.MainWindow()
 app._fs_window = win
 win.resize(1600, 1000)

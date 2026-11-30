@@ -3119,6 +3119,15 @@ class SettingsPage(QWidget):
         ts_hint = QLabel("電腦和手機都裝 Tailscale、登入同一個帳號，出門用 4G/5G 也能連。FusionStitch 使用自己的 HTTPS 埠"
                          "（本機埠＋1000，預設 9361），和 TikLive 等其他程式同時開著不會互相覆蓋。")
         ts_hint.setObjectName("sub"); ts_hint.setWordWrap(True); f.addRow("", ts_hint)
+        br = QHBoxLayout()                                   # 🖥 電腦小徽章
+        self.pcb_prev = QLabel(""); self.pcb_prev.setFixedSize(26, 26); self.pcb_prev.setAlignment(Qt.AlignCenter); br.addWidget(self.pcb_prev)
+        self.pcb_letter = QLineEdit(""); self.pcb_letter.setMaxLength(2); self.pcb_letter.setMaximumWidth(60)
+        self.pcb_letter.setPlaceholderText("自動"); self.pcb_letter.setToolTip("留空＝自動（電腦名字的第一個字母）")
+        self.pcb_letter.editingFinished.connect(self._pcb_save); br.addWidget(self.pcb_letter)
+        self.pcb_color = QComboBox(); br.addWidget(self.pcb_color)
+        br.addWidget(QLabel("手機 App 圖示右下角的小圓，分得出是哪台電腦（改完手機重新加到主畫面才會換）")); br.addStretch()
+        f.addRow("電腦徽章", br)
+        QTimer.singleShot(0, self._pcb_fill)
         hint = QLabel("第一次開啟時 Windows 可能會詢問防火牆，請允許「私人網路」。PIN 只有知道的人能操作。")
         hint.setObjectName("sub"); hint.setWordWrap(True); f.addRow("", hint)
         l.addWidget(g)
@@ -3207,6 +3216,40 @@ class SettingsPage(QWidget):
                 self.cm_prev.setPixmap(pm.scaledToWidth(420, Qt.SmoothTransformation))
                 self.cm_prev.setToolTip("上：我們原本的顏色（不調色）　中：套用原廠色彩後　下：原廠")
                 self.cm_prev.setVisible(True)
+
+    def _pcb_fill(self):
+        import pcbadge
+        o = cfg("pc_badge") or {}
+        self.pcb_color.blockSignals(True)
+        self.pcb_color.clear()
+        self.pcb_color.addItem("自動", "")
+        for name, col in pcbadge.CHOICES:
+            pm = QPixmap(14, 14); pm.fill(_QColor(col))
+            self.pcb_color.addItem(QIcon(pm), name, col)
+        i = self.pcb_color.findData(o.get("color") or "")
+        self.pcb_color.setCurrentIndex(max(0, i))
+        self.pcb_color.blockSignals(False)
+        try:
+            self.pcb_color.currentIndexChanged.disconnect(self._pcb_save)
+        except (RuntimeError, TypeError):
+            pass
+        self.pcb_color.currentIndexChanged.connect(self._pcb_save)
+        self.pcb_letter.setText(o.get("letter") or "")
+        self._pcb_show()
+
+    def _pcb_save(self, *_):
+        letter = "".join(c for c in self.pcb_letter.text().strip() if c.isalnum())[:2].upper()
+        self.pcb_letter.setText(letter)
+        o = {"letter": letter, "color": self.pcb_color.currentData() or ""}
+        set_cfg("pc_badge", o if (o["letter"] or o["color"]) else None)
+        self._pcb_show()
+
+    def _pcb_show(self):
+        import pcbadge
+        l, c = pcbadge.badge()
+        self.pcb_prev.setText(l)
+        self.pcb_prev.setStyleSheet(f"background:{c};color:#fff;border-radius:13px;font-weight:900;font-size:12px")
+        self.pcb_prev.setToolTip(f"{pcbadge.host()}：{l}")
 
     def _web_toggle(self, on):
         set_cfg("web_enabled", bool(on))
