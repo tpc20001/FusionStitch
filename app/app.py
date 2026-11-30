@@ -3229,11 +3229,9 @@ class SettingsPage(QWidget):
         i = self.pcb_color.findData(o.get("color") or "")
         self.pcb_color.setCurrentIndex(max(0, i))
         self.pcb_color.blockSignals(False)
-        try:
-            self.pcb_color.currentIndexChanged.disconnect(self._pcb_save)
-        except (RuntimeError, TypeError):
-            pass
-        self.pcb_color.currentIndexChanged.connect(self._pcb_save)
+        if not getattr(self, "_pcb_wired", False):
+            self._pcb_wired = True
+            self.pcb_color.currentIndexChanged.connect(self._pcb_save)
         self.pcb_letter.setText(o.get("letter") or "")
         self._pcb_show()
 

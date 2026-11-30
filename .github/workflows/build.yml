@@ -99,8 +99,19 @@ jobs:
           if (-not (Test-Path "$u/selftest.json")) { throw "舊 EXE 自我測試沒有寫出結果（exit $($p.ExitCode)）" }
           Get-Content "$u/selftest.json"
           if ($p.ExitCode -ne 0) { throw "新程式在使用者現在的 EXE（第 3 版）上跑不起來：用到 EXE 裡沒有的東西了，請改用已有的模組" }
+      - name: 下載 FFmpeg（放進完整包，新電腦解壓縮就能用）
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $z = "work/ffmpeg.zip"
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip" -OutFile $z
+          Expand-Archive $z work/ffx -Force
+          New-Item -ItemType Directory -Force work/ffmpeg | Out-Null
+          Get-ChildItem work/ffx -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination work/ffmpeg
+          & work/ffmpeg/ffmpeg.exe -hide_banner -version | Select-Object -First 1
+          & work/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|qsv|amf"
       - name: 做更新包和 update.json
-        run: python tools/make_release.py --dist work/dist/FusionStitch --out out --repo "${{ steps.r.outputs.repo }}"
+        run: python tools/make_release.py --dist work/dist/FusionStitch --out out --repo "${{ steps.r.outputs.repo }}" --ffmpeg work/ffmpeg
       - uses: actions/upload-artifact@v4
         with: { name: 'FusionStitch-V${{ steps.v.outputs.ver }}', path: out/ }
       - name: 放到 Releases

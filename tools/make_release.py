@@ -7,7 +7,7 @@ python tools/make_release.py --dist work/dist/FusionStitch --out out --repo tpc2
 產生：
   FS_V<版本>_Update.zip        程式更新包（manifest.json＋app\\*），跟以前手動給的格式一樣；程式裡「☁ 更新」下載的就是這個（熱更新）
   FS_Shell_L<啟動器>.zip       EXE 外殼（FusionStitch.exe＋_internal），啟動器版本變大才會用到
-  FusionStitch_Full_V<版本>.zip 第一次安裝用（外殼＋程式＋空的 UPDATE／LOG／Package；FFmpeg 不在裡面）
+  FusionStitch_Full_V<版本>.zip 第一次安裝用（外殼＋程式＋空的 UPDATE／LOG／Package；含 FFmpeg）
   update.json                  給程式讀：版本、啟動器版本、下載網址、SHA-256、大小、更新說明
   notes.md                     Release 頁面上的說明
 """
@@ -57,6 +57,7 @@ def main():
     ap.add_argument("--launcher", action="store_true")
     ap.add_argument("--dist", default="")
     ap.add_argument("--out", default="out")
+    ap.add_argument("--ffmpeg", default="", help="放 ffmpeg.exe／ffprobe.exe 的資料夾：有就放進完整包")
     ap.add_argument("--repo", default="tpc20001/FusionStitch")
     a = ap.parse_args()
     ver, L = app_version(), launcher_version()
@@ -96,8 +97,13 @@ def main():
                 zf.write(f, "FusionStitch/app/" + f.name)
             for n in ("UPDATE", "LOG", "Package", "tools/ffmpeg"):
                 zf.writestr(f"FusionStitch/{n}/", "")
-            zf.writestr("FusionStitch/tools/ffmpeg/放 ffmpeg.exe 和 ffprobe.exe.txt",
-                        "請把支援 NVENC 的 ffmpeg.exe、ffprobe.exe 放在這個資料夾（從舊的 FusionStitch\\tools\\ffmpeg 複製過來即可）。\n")
+            fd = Path(a.ffmpeg) if a.ffmpeg else None
+            if fd and (fd / "ffmpeg.exe").exists() and (fd / "ffprobe.exe").exists():
+                for n in ("ffmpeg.exe", "ffprobe.exe"):           # 新電腦解壓縮就能用（2026-11-30 起）
+                    zf.write(fd / n, "FusionStitch/tools/ffmpeg/" + n)
+            else:
+                zf.writestr("FusionStitch/tools/ffmpeg/放 ffmpeg.exe 和 ffprobe.exe.txt",
+                            "請把支援 NVENC 的 ffmpeg.exe、ffprobe.exe 放在這個資料夾（從舊的 FusionStitch\\tools\\ffmpeg 複製過來即可）。\n")
         files.update(shell=sp, full=fp)
 
     try:
@@ -117,7 +123,7 @@ def main():
     md += ["", "### 檔案",
            f"- `FS_V{ver}_Update.zip`：程式更新包（程式裡按「☁ 更新」會自己下載，熱更新、轉檔不中斷；也可以手動上傳）",
            f"- `FS_Shell_L{L}.zip`：EXE 外殼（第 {L} 版啟動器），換 EXE 才用（程式會自己處理）",
-           f"- `FusionStitch_Full_V{ver}.zip`：第一次安裝用（不含 FFmpeg：把舊的 tools\\ffmpeg 複製過去）",
+           f"- `FusionStitch_Full_V{ver}.zip`：第一次安裝用（含 FFmpeg，解壓縮後直接執行 FusionStitch.exe）",
            "- `update.json`：給程式讀的版本資訊"]
     (out / "notes.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in info.items() if k != "notes"}, ensure_ascii=False, indent=1))

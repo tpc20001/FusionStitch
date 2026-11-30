@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-11-30",
+  "title": "完整包附 FFmpeg",
+  "version": "2.37.1",
+  "items": [
+   "第一次安裝用的完整包（FusionStitch_Full）現在附上 FFmpeg（支援 NVENC），新電腦解壓縮後直接執行就能用，不用再從舊電腦複製 tools\\ffmpeg",
+   "小修：設定頁電腦徽章的顏色選單"
+  ]
+ },
+ {
+  "date": "2026-11-30",
   "title": "🖥 電腦小徽章",
   "version": "2.37.0",
   "items": [
