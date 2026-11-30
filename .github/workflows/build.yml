@@ -102,9 +102,15 @@ jobs:
       - name: 下載 FFmpeg（放進完整包，新電腦解壓縮就能用）
         continue-on-error: true
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $z = "work/ffmpeg.zip"
-          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip" -OutFile $z
+          $rel = Invoke-RestMethod "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $a = $rel.assets | Where-Object { $_.name -match '^ffmpeg-n\d+\.\d+-latest-win64-gpl-\d+\.\d+\.zip$' } | Sort-Object { [version]($_.name -replace '.*-gpl-', '' -replace '\.zip$', '') } | Select-Object -Last 1
+          if (-not $a) { $a = $rel.assets | Where-Object { $_.name -eq 'ffmpeg-master-latest-win64-gpl.zip' } }
+          Write-Host "FFmpeg: $($a.name)"
+          Invoke-WebRequest $a.browser_download_url -OutFile $z
           Expand-Archive $z work/ffx -Force
           New-Item -ItemType Directory -Force work/ffmpeg | Out-Null
           Get-ChildItem work/ffx -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination work/ffmpeg
