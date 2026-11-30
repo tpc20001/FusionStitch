@@ -369,6 +369,7 @@ def queue_state() -> dict:
                       "eta": j.eta, "message": j.message, "detail": getattr(j, "detail", ""),
                       "engine": getattr(j, "engine_desc", ""), "name": os.path.basename(j.output or ""),
                       "retry_in": max(0, int(nb - time.time())) if j.status == "queued" and nb > time.time() else 0,
+                      "hold": bool(getattr(j, "hold", False)),
                       "batch": _bid(j), "out_dir": os.path.dirname(j.output or ""), "copy": _copy_of(j) if j.id in near else None, "ov": _ov_of(j) if j.id in near else None,
                       "shot": _shot_of(j), "src": _src_of(j), "num": str(j.clip.get("num") or "")})
     relay = ""

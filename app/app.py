@@ -2740,7 +2740,8 @@ class QueuePage(QWidget):
             stxt = self.STATUS.get(j.status, j.status)
             nb = getattr(j, "not_before", 0) or 0
             if j.status == "queued" and nb > time.time():
-                stxt = f"⚠ {int(nb - time.time())} 秒後重試"
+                stxt = (f"⏳ {int(nb - time.time())} 秒後自動繼續" if getattr(j, "hold", False)
+                        else f"⚠ {int(nb - time.time())} 秒後重試")
             elif j.status == "queued" and getattr(j, "retries", 0):
                 stxt = "重試中"
             vals = [str(j.id), j.title, stxt, None,
@@ -3782,12 +3783,48 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, lambda: self._adopt(adopt))
         elif cfg("last_folder") and os.path.isdir(cfg("last_folder")) and __import__("clips").has_clips(cfg("last_folder")):
             QTimer.singleShot(100, lambda: self.library.scan(cfg("last_folder")))
+        QTimer.singleShot(700, self._hold_prompt)
         try:
             import freezewatch          # 🧊 畫面卡住時記下卡在哪（LOG\\freeze_log.txt）
             freezewatch.start()
             sys.setswitchinterval(0.002)  # 背景轉檔很忙時，畫面執行緒比較快輪到
         except Exception as e:
             core.log(f"freezewatch: {e}")
+
+    def _hold_prompt(self):
+        """⏳ 開程式時有上次沒轉完的工作：倒數 60 秒才自動繼續，可以先「現在開始」或「先暫停」."""
+        import jobs as jobs_mod
+        q = job_queue()
+        if not jobs_mod.hold_left(q):
+            return
+        n = sum(1 for j in q.jobs if getattr(j, "hold", False))
+        box = QMessageBox(self)
+        box.setWindowTitle("繼續上次的轉檔")
+        box.setIcon(QMessageBox.Question)
+        box.setWindowModality(Qt.NonModal)
+        go = box.addButton("現在開始", QMessageBox.AcceptRole)
+        stop = box.addButton("先暫停", QMessageBox.RejectRole)
+
+        def tick():
+            left = jobs_mod.hold_left(q)
+            if not left:
+                t.stop()
+                box.close()
+                return
+            box.setText(f"上次還有 {n} 支沒轉完。\n{left} 秒後自動繼續轉檔。\n\n想先改設定或不要轉，按「先暫停」（之後在轉檔佇列按繼續）。")
+        t = QTimer(box)
+        t.timeout.connect(tick)
+        t.start(1000)
+        tick()
+
+        def done(b):
+            t.stop()
+            if b is go:
+                jobs_mod.hold_go(q)
+            elif b is stop:
+                jobs_mod.hold_pause(q)
+        box.buttonClicked.connect(done)
+        box.show()
 
     # ---- navigation
     def go(self, page):

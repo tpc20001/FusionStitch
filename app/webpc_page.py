@@ -503,7 +503,7 @@ ${d.cache_dir?`<div class="r2" style="margin-top:6px"><span>💽 中繼 2（備�
 <div class="r2" style="margin-top:6px"><span>📦 成品送到</span><b style="color:var(--strong);flex:1;min-width:0;word-break:break-all">${esc(d.dest||"素材資料夾裡的 stitched")}</b><button class="pill" id="pd" style="flex:none">選擇…</button>${d.dest?'<button class="pill" id="pdx" style="flex:none">回預設</button>':""}</div>
 ${d.relay_use?`<div class="snote">📥 中繼已先存素材：${(d.relay_use.roots||[{drive:"",used:d.relay_use.used,cap:d.relay_use.cap,main:true}]).map(x=>`${esc(x.drive)}${x.main?"（主要）":"（備援）"} ${fmtB(x.used)}${x.cap?" / "+fmtB(x.cap):""}`).join("　")}（正在轉的和下一支一定先存，其他滿了就等）</div>`:""}${d.relay?`<div class="snote">${esc(d.relay)}</div>`:""}</div>`;
   h+=`</div></div>`;
-  const JC=(j,b)=>{const s=ST[j.status]||[j.status,"t"],p=(j.status==="done"?1:j.progress)*100,stx=j.retry_in?`⚠ ${j.retry_in} 秒後重試`:s[0];
+  const JC=(j,b)=>{const s=ST[j.status]||[j.status,"t"],p=(j.status==="done"?1:j.progress)*100,stx=j.retry_in?(j.hold?`⏳ ${j.retry_in} 秒後自動繼續`:`⚠ ${j.retry_in} 秒後重試`):s[0];
       const jf=b&&b.job_finish[j.id],js=b&&b.job_size[j.id];
       return `<div class="c ${j.status==="running"?"run":j.status==="error"?"bad":j.retry_in?"wait":""}"><div class="r1"><span class="nm">#${j.id} ${esc(j.title)}</span><span class="chip ${j.retry_in?"warn":s[1]}">${stx}</span></div>
 <div class="r2"><span>${(j.ov&&j.status!=="done"?j.ov.pct*100:p).toFixed(1)}%</span>${j.status==="running"?`<span>${j.fps.toFixed(1)} fps</span><span>剩 ${fd(j.ov&&j.ov.left!=null?j.ov.left:j.eta)}</span><span>${esc(j.detail)}</span>`:""}${jf&&j.status==="queued"?`<span>預計 ${fmtClk(jf)} 完成</span>`:""}${js?`<span>${j.status==="done"?"":"約 "}${fmtB(js)}</span>`:""}<span style="word-break:break-all">${esc(j.name)}</span></div>
@@ -1067,7 +1067,7 @@ function drawPcCat(gi){const g=S.pc.groups[gi];if(!g)return;const sb=$("#sbody")
   sb.innerHTML=`<h2 class="stt">💻 ${esc(g.group)}</h2><section class="ssec">${g.items.map((it,ii)=>pcItemHtml(it,gi,ii)).join("")}</section><p class="snote">「電腦程式」的設定會立刻存到電腦；電腦程式畫面上的設定頁重新開啟後會顯示新的值。</p>`;bindPc(sb);}
 function bindPc(sb){const find=id=>{const [gi,ii]=id.slice(1).split("_").map(Number);return S.pc.groups[gi].items[ii];};
   const save=async(it,v,el)=>{const j=await act("/api/settings",{key:it.key,value:v});if(j.ok!==false){it.value=v;const row=el&&el.closest(".si");if(row){row.classList.add("chg");setTimeout(()=>row.classList.remove("chg"),1200);}}};
-  sb.onclick=e=>{const b=e.target.closest("button[data-pk]");if(!b)return;const it=find(b.dataset.pk);
+  sb.onclick=e=>{const b=e.target.closest("button[data-pk],.seg[data-pk] button");if(!b)return;const it=find(b.dataset.pk||b.closest(".seg[data-pk]").dataset.pk);
     if(b.dataset.dir){pickDir(it.label,it.value,async p=>{await save(it,p,b);drawSetCat();});return;}
     if(b.dataset.clr){save(it,"",b).then(drawSetCat);return;}
     if(b.dataset.st){const inp=sb.querySelector(`input[data-pk="${b.dataset.pk}"]`);const step=it.type==="float"?(it.max<=1?.05:1):1;let v=(+inp.value||0)+step*(+b.dataset.st);v=Math.max(it.min??-1e9,Math.min(it.max??1e9,v));v=it.type==="float"?Math.round(v*100)/100:Math.round(v);inp.value=v;save(it,v,b);return;}

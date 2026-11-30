@@ -463,6 +463,36 @@ def _gpu_acquire(job):
         job.gpu_wait = False
 
 
+HOLD_S = 60          # 開程式後等幾秒才自動繼續上次的工作（這段時間可以先暫停、改設定）
+
+
+def hold_left(q) -> int:
+    """開程式倒數還剩幾秒（0＝沒有在倒數）."""
+    t = [getattr(j, "not_before", 0) for j in getattr(q, "jobs", []) if getattr(j, "hold", False) and j.status == "queued"]
+    return max(0, int(max(t) - time.time())) if t else 0
+
+
+def hold_go(q):
+    """倒數中按「現在開始」."""
+    with q.cv:
+        for j in q.jobs:
+            if getattr(j, "hold", False):
+                j.hold, j.not_before = False, 0.0
+        q.cv.notify_all()
+
+
+def hold_pause(q):
+    """倒數中按「先暫停」：這些工作改成暫停，要轉時再按繼續."""
+    with q.cv:
+        for j in q.jobs:
+            if getattr(j, "hold", False):
+                j.hold, j.not_before = False, 0.0
+                if j.status == "queued":
+                    j.status = "paused"
+        q.cv.notify_all()
+    q.save()
+
+
 def _gpu_release(job):
     g = _gpu_gate()
     with g["cv"]:
@@ -514,6 +544,8 @@ class JobQueue:
             j.progress, j.message, j.created = d.get("progress", 0), d.get("message", ""), d.get("created", time.time())
             if st in ("queued", "paused") and Path(j.output + ".parts").exists():
                 j.message = "從中斷處繼續（已完成的部分不會重做）"
+            if auto and d.get("status") in ("running", "queued"):
+                j.not_before, j.hold = time.time() + HOLD_S, True     # ⏳ 開程式先等 60 秒才自動繼續
             self.jobs.append(j)
             self._next = max(self._next, j.id + 1)
 
@@ -642,7 +674,7 @@ class JobQueue:
         if j and j.status in ("paused", "error"):
             with self.cv:
                 j.status, j.pause, j.cancel = "queued", False, False
-                j.not_before, j.retries = 0.0, 0
+                j.not_before, j.retries, j.hold = 0.0, 0, False
                 j.message = "等待中（會從中斷處繼續）"
                 self.cv.notify_all()
             self.save()
@@ -1112,9 +1144,24 @@ def _part_frames(path: str) -> int:
         return 0
 
 
+def _stage(job, name: str):
+    """⏱ 每一步花多久寫進 job_log（找出哪一步最慢）."""
+    try:
+        now = time.time()
+        t = getattr(job, "_stg", None)
+        if t is None or name == "開始":
+            job._stg = (now, now)
+            return
+        core.log(f"⏱ #{job.id} {name}：{now - t[1]:.1f} 秒（從開始算 {now - t[0]:.0f} 秒）", "job_log.txt")
+        job._stg = (t[0], now)
+    except Exception:
+        pass
+
+
 def run_video(job: Job):
     clip, opts = job.clip, job.opts
     my_attempt = getattr(job, "_attempt", None)
+    _stage(job, "開始")
     job.message = "準備中：讀取素材資訊…"
     presets = all_presets()
     preset = presets.get(opts.get("preset", "youtube"), PRESETS["youtube"])
@@ -1182,9 +1229,10 @@ def run_video(job: Job):
         except Exception as e:
             core.log(f"auto align skipped {out}: {e}", "job_log.txt")
             job.opts = {**job.opts, "align_done": True}
+    _stage(job, "準備＋自動對齊接縫")
     g_ = gopro_grade(opts.get("grade")) if fresh and not opts.get("gopro_color_done") else None
     if g_:
-        # 原廠色彩: the colour learned from GoPro Fusion Studio's render replaces 自動調色 / 白平衡
+    # 原廠色彩: the colour learned from GoPro Fusion Studio's render replaces 自動調色 / 白平衡
         # (only for clips without a grade of their own, like 自動調色; the preview shows the same)
         lut_ = g_["lut"]
         flags = {"gopro_color_done": True, "auto_tone_done": True, "wb_done": True}
@@ -1243,6 +1291,7 @@ def run_video(job: Job):
             except Exception as e:
                 core.log(f"auto white balance skipped {out}: {e}", "job_log.txt")
                 job.opts = {**job.opts, "wb_done": True}
+    _stage(job, "分析顏色／白平衡")
     # 斷電保護: the results of the analysis above (alignment, colour, white balance) are in job.opts
     # and decide the parts' key: save them now, or a power cut before the next save would make the
     # resumed job start over with different settings
@@ -1336,8 +1385,10 @@ def run_video(job: Job):
                 spatial = False
             core.log(f"audio for {out}: {audio_desc}", "job_log.txt")
 
+    _stage(job, "處理聲音")
     if done_parts < n_parts:
         _gpu_acquire(job)                         # the GPU stage takes turns with the other running jobs
+        _stage(job, "等 GPU 輪到")
         job.message = "建立投影表…"
         path_V = None
         if spec.get("type") in ("planet", "flat") and opts.get("path"):
@@ -1507,6 +1558,7 @@ def run_video(job: Job):
                     w = _Writer(enc)
                     w.start()
                     written = 0
+                    tm_ = {"read": 0.0, "gpu": 0.0, "put": 0.0, "t0": time.time()}     # ⏱ 這一段每一步花多久
                     try:
                         while written < n_k:
                             if stop.is_set():
@@ -1519,8 +1571,10 @@ def run_video(job: Job):
                                 job.pause = True
                                 job.schedule_paused = True
                                 raise Paused()
+                            t_ = time.perf_counter()
                             fr = _get_frame(rf, job, last)
                             bk = _get_frame(rb, job, last)
+                            tm_["read"] += time.perf_counter() - t_
                             if fr is None or bk is None:
                                 err = rf.error or rb.error
                                 if err:
@@ -1554,8 +1608,13 @@ def run_video(job: Job):
                                     gs.set_view({f_: float(path_V[f_][j_]) for f_ in ("yaw", "pitch", "roll", "fov")})
                                 buf = ring[n_out % len(ring)]
                                 n_out += 1
-                                if gs.push(memoryview(fr), memoryview(bk), buf):
+                                t_ = time.perf_counter()
+                                ok_push = gs.push(memoryview(fr), memoryview(bk), buf)
+                                t2_ = time.perf_counter()
+                                tm_["gpu"] += t2_ - t_
+                                if ok_push:
                                     w.put(buf, job)
+                                    tm_["put"] += time.perf_counter() - t2_
                             else:
                                 if enhance.active(opts.get("grade")):
                                     fr, bk = enhance.planes(fr, opts.get("grade")), enhance.planes(bk, opts.get("grade"))
@@ -1596,6 +1655,13 @@ def run_video(job: Job):
                         return
                     core.fsync_path(tmp)                # 斷電保護: a finished part is on the disk before it counts
                     os.replace(tmp, part_path(k))
+                    try:
+                        el_ = time.time() - tm_["t0"]
+                        core.log(f"⏱ #{job.id} 第 {k + 1}/{n_parts} 段：{written} 格 {el_:.1f} 秒（{written / max(el_, 1e-6):.1f} 格/秒）"
+                                 f"｜讀原檔 {tm_['read']:.1f}、拼接 {tm_['gpu']:.1f}、等編碼 {tm_['put']:.1f}、"
+                                 f"其他 {max(0.0, el_ - tm_['read'] - tm_['gpu'] - tm_['put']):.1f} 秒｜同時 {n_workers} 段", "job_log.txt")
+                    except Exception:
+                        pass
                     with lock:
                         shared["parts_done"] += 1
             except _Stop:
@@ -1637,6 +1703,7 @@ def run_video(job: Job):
     # ---- join parts, add audio, metadata
     check_space(parts, sum(q.stat().st_size for q in parts.glob("part_*.mkv")) * 1.02 + 5e8, "合併成品")
     _gpu_release(job)                             # joining needs no GPU: the next job may convert now
+    _stage(job, "GPU 轉檔（全部段落）")
     job.message = "合併各段並寫入 360 資訊…"
     job.t_fin0 = time.time()                      # 整體進度: finishing
     job.detail = ""
@@ -1668,6 +1735,7 @@ def run_video(job: Job):
         os.remove(tmp_out)
         raise RuntimeError(f"合併後的影片比應有的短（{info['duration']:.1f} 秒 / 應有 {expect:.1f} 秒），沒有存成成品；會自動重試")
     core.fsync_path(tmp_out)
+    _stage(job, "合併＋寫入 360 資訊＋檢查")
     out_size_ = os.path.getsize(tmp_out)
     import naming
     dest = str(naming.output_folder(job.clip.get("folder") or str(Path(out).parent.parent)) / Path(out).name) \
@@ -1690,6 +1758,7 @@ def run_video(job: Job):
         dest = core.place_file(tmp_out, dest)              # locked target -> name_2.mp4
     job.output = out = dest
     shutil.rmtree(parts, ignore_errors=True)
+    _stage(job, "放到成品資料夾")
     el = time.time() - (job.started or time.time())
     try:
         est = estimate_bytes(preset, ow, oh, out_fps, count / out_fps)
