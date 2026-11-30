@@ -14,6 +14,7 @@ Track format (stored in the clip project as "color_track"):
 from __future__ import annotations
 
 import math
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -57,6 +58,7 @@ def analyse(clip: dict, params: dict, interval: float = 3.0, smooth: float = 6.0
     def circle(L):
         return (xx - L["cx"] * sw) ** 2 + (yy - L["cy"] * sh) ** 2 < (L["r"] * sh * 0.9) ** 2
     mf, mb = circle(params["front"]), circle(params["back"])
+    mf3, mb3 = mf[::3, ::3], mb[::3, ::3]
     lums = {}
     wbs = {}
 
@@ -70,14 +72,19 @@ def analyse(clip: dict, params: dict, interval: float = 3.0, smooth: float = 6.0
             b = _rgb(media.read_frame(tb, bi, scale=(sw, sh)), full)
         except Exception:
             return None
+        # 統計只用 1/9 的像素（隔 3 格取 1 格）：結果幾乎一樣，但拿整張圖做遮罩索引會一直佔住 Python，
+        # 4 條同時跑時主程式畫面輪不到、變「沒有回應」（2026-12-01 新電腦）
+        f3, b3 = f[::3, ::3], b[::3, ::3]
         luma = lambda img: img[..., 0] * 0.2126 + img[..., 1] * 0.7152 + img[..., 2] * 0.0722
-        lums[float(t)] = float(np.median(np.concatenate([luma(f)[mf][::7], luma(b)[mb][::7]])))
+        lums[float(t)] = float(np.median(np.concatenate([luma(f3)[mf3], luma(b3)[mb3]])))
+        time.sleep(0.003)                                  # 讓畫面執行緒輪一下
         # white balance of the whole picture (linear light, clipped pixels left out), for 自動白平衡
-        px = np.concatenate([f[mf][::5], b[mb][::5]])
+        px = np.concatenate([f3[mf3][::2], b3[mb3][::2]])
         px = px[(px.max(1) < 0.97) & (px.min(1) > 0.01)]
         if len(px) > 500:
             m = (px.astype(np.float64) ** 2.2).mean(0) + 1e-6
             wbs[float(t)] = (math.log2(m[0] / m[1]), math.log2(m[2] / m[1]))
+        time.sleep(0.003)
         a = np.stack([align._sample(np.ascontiguousarray(f[..., k]), fx, fy) for k in range(3)], -1) * gf
         c = np.stack([align._sample(np.ascontiguousarray(b[..., k]), bx, by) for k in range(3)], -1) * gb
         good = (a.max(1) < 0.97) & (c.max(1) < 0.97) & (a.min(1) > 0.02) & (c.min(1) > 0.02)
