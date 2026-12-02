@@ -269,9 +269,17 @@ def run_once() -> list:
             t = top_of(f)
             tops[os.path.normcase(t)] = t
     done = []
+    seen = _S.setdefault("seen", {})
+    now = time.time()
     for t in tops.values():
         if os.path.basename(t).endswith(SUFFIX) or not os.path.isdir(t):
             continue
+        # 這個資料夾的工作狀態跟上次一樣、10 分鐘內查過 → 不用再整個資料夾掃一次（網路磁碟上很慢）
+        sig = tuple(sorted((j.id, j.status) for j in js if _under(j.clip.get("folder") or "", t)))
+        last = seen.get(t)
+        if last and last[0] == sig and now - last[1] < 600:
+            continue
+        seen[t] = (sig, now)
         ok, why = check(t, js)
         if not ok:
             if "沒有確認到成品" in why:

@@ -201,7 +201,7 @@ def startup(q) -> None:
                         seen.add(k)
                         tops.append(f)
             n = 0
-            for f in tops[:300]:
+            for f in tops[:120]:
                 try:
                     for c in clips_mod.scan(f):
                         if c.get("kind") == "video" and c.get("complete") and not find(c):
@@ -209,7 +209,7 @@ def startup(q) -> None:
                                 n += 1
                 except Exception:
                     pass
-                time.sleep(0.05)
+                time.sleep(0.3)                    # 慢慢來：別跟轉檔搶
             if n:
                 core.log(f"srcrec: learned {n} converted clips from this PC's history")
         except Exception as e:
