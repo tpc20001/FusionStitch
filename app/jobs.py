@@ -1233,6 +1233,8 @@ def run_video(job: Job):
         clip = job.repaired_clip
     src_clip = clip
     clip = staging.use(job, clip)                 # footage copied to the SSD relay (when set)
+    if clip is not src_clip:
+        _stage(job, "等素材複製到中繼 SSD")
     job.t_prep0, job.t_fin0, job.est = time.time(), None, None     # 整體進度: preparation starts now
     job.throttled = False
     tf, tb = media.timeline(clip["front"]), media.timeline(clip["back"])
@@ -1270,6 +1272,7 @@ def run_video(job: Job):
     out = job.output
     wd = staging.work_dir(out)
     fresh = not Path(out + ".parts").exists() and not (wd is not None and (wd / (Path(out).name + ".parts")).exists())
+    _stage(job, "讀素材資訊、檢查顯示卡")
     if (fresh and core.cfg("auto_align", True) and not opts.get("align_done")
             and _lens_untouched(params, tf.width, tf.height)):
         # 轉檔前自動對齊: lenses still at the factory values (never aligned, no 相機預設 saved) ->
@@ -1290,7 +1293,7 @@ def run_video(job: Job):
         except Exception as e:
             core.log(f"auto align skipped {out}: {e}", "job_log.txt")
             job.opts = {**job.opts, "align_done": True}
-    _stage(job, "準備＋自動對齊接縫")
+    _stage(job, "自動對齊接縫")
     g_ = gopro_grade(opts.get("grade")) if fresh and not opts.get("gopro_color_done") else None
     if g_:
     # 原廠色彩: the colour learned from GoPro Fusion Studio's render replaces 自動調色 / 白平衡
