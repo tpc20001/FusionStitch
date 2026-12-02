@@ -886,8 +886,24 @@ def perf_data() -> dict:
                       "dec": g.get("dec"), "temp": g.get("temp"), "power": g.get("power"),
                       "power_limit": g.get("power_limit"), "mem_used": g.get("mem_used"),
                       "mem_total": g.get("mem_total")}] if g else [],
-            "drives": drives, "hist": hist, "doing": doing(q), "procs": procs(), "why": why_not_full(d, g, drives, q),
+            "drives": drives, "hist": hist, "doing": doing(q), "procs": procs(), "speed": speed_hist(), "why": why_not_full(d, g, drives, q),
             "job": {"title": run.title, "fps": run.fps, "progress": run.progress, "eta": run.eta} if run else None}
+
+
+def speed_hist() -> dict:
+    """📈 每個版本轉完的影片平均幾格／秒（看每一版有沒有變快）."""
+    try:
+        import history
+        rs = [r for r in history.records() if r.get("fps") and r.get("version")][-400:]
+    except Exception:
+        return {}
+    by: dict = {}
+    for r in rs:
+        by.setdefault(r["version"], []).append(float(r["fps"]))
+    vers = sorted(by, key=lambda v: [int(x) for x in re.findall(r"\d+", v)])[-8:]
+    last = [{"v": r["version"], "fps": round(float(r["fps"]), 2), "name": os.path.basename(r.get("output") or "")[:40],
+             "t": r.get("time")} for r in rs[-6:]][::-1]
+    return {"by_ver": [{"v": v, "n": len(by[v]), "fps": round(sum(by[v]) / len(by[v]), 2)} for v in vers], "last": last}
 
 
 def why_not_full(d: dict, g: dict, drives: list, q) -> list:

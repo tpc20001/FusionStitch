@@ -128,7 +128,7 @@ def _loop(st, gen):
                 core.log("🔬 抽樣（最近 30 秒，轉檔執行緒）：" + "、".join(f"{k} {v:.0f}%" for k, v in s["worker"][:6])
                          + ("｜同時在跑的其他 Python 工作：" + "、".join(f"{k} {v:.0f}%" for k, v in s["others"][:4]) if s["others"] else ""),
                          "job_log.txt")
-        time.sleep(0.05)
+        time.sleep(0.1)
 
 
 def summary() -> dict:
