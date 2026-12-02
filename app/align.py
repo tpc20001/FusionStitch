@@ -7,6 +7,7 @@ the two views agree (high-pass NCC, so exposure differences don't matter).
 from __future__ import annotations
 
 import math
+import os
 
 import cv2
 import numpy as np
@@ -63,9 +64,19 @@ def _vec_to_params(x, base):
     return p
 
 
-def auto_align(clip: dict, params: dict, times: list[float]) -> dict:
+_WARM: dict = {}          # (素材資料夾, 寬, 高) → 上一支對齊出來的偏移（同一台相機、同一天的下一支從這裡開始找）
+
+
+def auto_align(clip: dict, params: dict, times: list[float], warm: bool = False) -> dict:
     frames = _frames(clip, times, params)
     src_h, src_w = frames[0][0].shape
+    wkey = None
+    if warm:
+        try:
+            import srcrec
+            wkey = (os.path.normcase(srcrec.top_of_clip(clip) or ""), src_w, src_h)
+        except Exception:
+            wkey = None
     dirs = _ring_dirs(params, src_w, src_h)
     half = math.radians(params["fov"]) / 2
 
@@ -99,6 +110,11 @@ def auto_align(clip: dict, params: dict, times: list[float]) -> dict:
     x = np.zeros(6)
     final_cost = make_cost(*level(0.5, 1.0, 5))
     before = final_cost(x)
+    x_w = _WARM.get(wkey) if wkey else None
+    if x_w is not None:
+        # ⚡ 同一台相機上一支的結果當起點：通常已經很接近，粗調幾步就停（找的方法、判斷好壞的標準都一樣）
+        if final_cost(np.asarray(x_w, float)) < before:
+            x = np.clip(np.asarray(x_w, float).copy(), lo, hi)
     # coarse-to-fine; centre/radius/roll first, the near-degenerate yaw/pitch
     # (they mostly duplicate cx/cy) only join for the last, finest pass
     stages = ((0.125, 2.5, 10, 6, [0, 1, 2, 5]),
@@ -125,8 +141,10 @@ def auto_align(clip: dict, params: dict, times: list[float]) -> dict:
                 break
     after = final_cost(x)
     if after >= before:
-        return {"params": params, "before": before, "after": before, "improved": False}
-    return {"params": _vec_to_params(x, params), "before": before, "after": after, "improved": True}
+        return {"params": params, "before": before, "after": before, "improved": False, "warm": x_w is not None}
+    if wkey:
+        _WARM[wkey] = x.copy()
+    return {"params": _vec_to_params(x, params), "before": before, "after": after, "improved": True, "warm": x_w is not None}
 
 
 def auto_exposure(clip: dict, params: dict, times: list[float]) -> dict:

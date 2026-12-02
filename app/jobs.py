@@ -1310,7 +1310,9 @@ def run_video(job: Job):
         try:
             import align
             job.message = "自動對齊前後鏡頭接縫…"
-            r = align.auto_align(clip, params, [tf.duration * p for p in (0.1, 0.3, 0.5, 0.7, 0.9)])
+            t_al = time.time()
+            r = align.auto_align(clip, params, [tf.duration * p for p in (0.1, 0.3, 0.5, 0.7, 0.9)],
+                                 warm=not core.cfg("safe_mode"))
             po = json.loads(json.dumps(opts.get("params") or {}))
             if r["improved"]:
                 for lens in ("front", "back"):
@@ -1319,7 +1321,8 @@ def run_video(job: Job):
                         params[lens][k] = po[lens][k] = float(r["params"][lens][k])
             opts = {**opts, "params": po or opts.get("params"), "align_done": True}
             job.opts = {**job.opts, "params": opts["params"], "align_done": True}
-            core.log(f"auto align {out}: {r['before']:.3f} -> {r['after']:.3f}", "job_log.txt")
+            core.log(f"auto align {out}: {r['before']:.3f} -> {r['after']:.3f}（{time.time() - t_al:.0f} 秒"
+                     f"{'，從同一台相機上一支的結果開始' if r.get('warm') else ''}）", "job_log.txt")
         except Exception as e:
             core.log(f"auto align skipped {out}: {e}", "job_log.txt")
             job.opts = {**job.opts, "align_done": True}
