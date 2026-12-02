@@ -53,6 +53,16 @@ jobs:
         run: |
           python -c "import re,sys;sys.path.insert(0,'app');import webpc_page as w;open('page_check.js','w',encoding='utf-8').write(chr(10).join(re.findall(r'<script>(.*?)</script>',w.PAGE,re.S)))"
           node --check page_check.js && echo "phone page JS OK"
+      - name: 電腦版主視窗建得起來、每一頁打得開（不能開就不發）
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force tools/ffmpeg | Out-Null
+          New-Item -ItemType File -Force tools/ffmpeg/ffmpeg.exe, tools/ffmpeg/ffprobe.exe | Out-Null
+          $env:FUSIONSTITCH_PACKAGE = "$env:RUNNER_TEMP\fs_pkg"
+          python tools/uicheck.py
+          if ($LASTEXITCODE -ne 0) { throw "電腦版介面開不起來" }
+          Remove-Item -Recurse -Force tools/ffmpeg
       - name: 打包 EXE（外殼）
         run: >
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name FusionStitch --icon "${{ github.workspace }}\app\FusionStitch.ico"
