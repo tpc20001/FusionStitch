@@ -1279,13 +1279,19 @@ def run_video(job: Job):
     if seg_saved:
         seg = seg_saved
     elif not core.cfg("safe_mode") and core.cfg("short_split", True):
-        n_tgt = max(2, min(3, int(core.cfg("parallel_segments") or 2)))
+        n_tgt = max(1, min(3, int(core.cfg("parallel_segments") or 2)))
+        try:                                       # 跟後面決定「這支同時轉幾段」用同一個答案（自動調校可能在試別的段數）
+            import autotune
+            n_tgt = autotune.job_parts(n_tgt)
+        except Exception:
+            pass
+        n_tgt = max(2, n_tgt)
         min_seg = max(1, int(round(8 * out_fps)))
         if count < seg * n_tgt:
             seg = max(min_seg, -(-count // n_tgt))
-        else:                                       # 中等長度：段數湊成「同時轉幾段」的倍數，最後一輪不會只剩一條在轉
+        else:                                       # 段數湊成「同時轉幾段」的倍數，最後一輪不會只剩一條在轉
             np_ = math.ceil(count / seg)
-            if np_ % n_tgt and np_ < 4 * n_tgt:
+            if np_ % n_tgt:
                 seg = max(min_seg, -(-count // (-(-np_ // n_tgt) * n_tgt)))
     n_parts = math.ceil(count / seg)
 
