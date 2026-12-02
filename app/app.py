@@ -3351,6 +3351,33 @@ class SettingsPage(QWidget):
         web_remote().pin()
         self._web_refresh()
 
+    def _cl_tok_save(self):
+        t = self.cl_tok.text().strip()
+        if t:
+            set_cfg("cloudlog_token", t)
+            self.cl_tok.clear()
+            self.cl_tok.setPlaceholderText("已設定（要換才貼新的）")
+
+    def _cl_test(self):
+        self._cl_tok_save()
+        set_cfg("cloudlog_repo", self.cl_repo.text().replace("https://github.com/", "").strip("/ "))
+        self.cl_msg.setText("上傳中…")
+
+        self._cl_res = None
+
+        def go():
+            import cloudlog
+            self._cl_res = cloudlog.upload_once()
+        threading.Thread(target=go, daemon=True, name="cloudlog-test").start()
+        QTimer.singleShot(500, self._cl_poll)
+
+    def _cl_poll(self):
+        r = getattr(self, "_cl_res", None)
+        if r is None:
+            QTimer.singleShot(500, self._cl_poll)
+            return
+        self.cl_msg.setText(r["msg"])
+
     def _web_refresh(self):
         import webremote
         r = web_remote()
@@ -3523,33 +3550,6 @@ class UpdatePage(DropPage):
         self.fill_backups()
 
     # ---- ☁ 雲端更新
-    def _cl_tok_save(self):
-        t = self.cl_tok.text().strip()
-        if t:
-            set_cfg("cloudlog_token", t)
-            self.cl_tok.clear()
-            self.cl_tok.setPlaceholderText("已設定（要換才貼新的）")
-
-    def _cl_test(self):
-        self._cl_tok_save()
-        set_cfg("cloudlog_repo", self.cl_repo.text().replace("https://github.com/", "").strip("/ "))
-        self.cl_msg.setText("上傳中…")
-
-        self._cl_res = None
-
-        def go():
-            import cloudlog
-            self._cl_res = cloudlog.upload_once()
-        threading.Thread(target=go, daemon=True, name="cloudlog-test").start()
-        QTimer.singleShot(500, self._cl_poll)
-
-    def _cl_poll(self):
-        r = getattr(self, "_cl_res", None)
-        if r is None:
-            QTimer.singleShot(500, self._cl_poll)
-            return
-        self.cl_msg.setText(r["msg"])
-
     def _cu_paint(self):
         if not self.isVisible():
             return
