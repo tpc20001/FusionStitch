@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.77.0"
+APP_VERSION = "2.77.1"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -126,10 +126,22 @@ def save_settings():
         os.replace(tmp, SETTINGS_FILE)
 
 
+_LOGN = {"n": 0}
+LOG_MAX = 40 << 20                 # 一個紀錄檔超過 40 MB：改名成 .old（只留一份舊的），重新開始
+
+
 def log(msg: str, file: str = "app_log.txt"):
     line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n"
     try:
-        with open(LOG_DIR / file, "a", encoding="utf-8") as f:
+        p = LOG_DIR / file
+        _LOGN["n"] += 1
+        if _LOGN["n"] % 500 == 1:
+            try:
+                if p.stat().st_size > LOG_MAX:
+                    os.replace(p, p.with_suffix(p.suffix + ".old"))
+            except OSError:
+                pass
+        with open(p, "a", encoding="utf-8") as f:
             f.write(line)
     except OSError:
         pass

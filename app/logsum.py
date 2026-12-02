@@ -19,7 +19,10 @@ _STAGE = re.compile(r"⏱ #(\d+) ([^：第]+)：([\d.]+) 秒")
 def _lines(minutes: float):
     p = core.LOG_DIR / "job_log.txt"
     try:
-        data = p.read_bytes()[-8_000_000:].decode("utf-8", "replace")
+        with open(p, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 8_000_000))
+            data = f.read().decode("utf-8", "replace")
     except OSError:
         return []
     t0 = time.time() - minutes * 60

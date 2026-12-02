@@ -138,10 +138,10 @@ class PerfFloat(QWidget):
         spec = [("cpu", "CPU", "#4dc9ff", 100), ("ram", "記憶體", "#b48cff", 100), ("gpu", "GPU 3D", "#45d483", 100),
                 ("enc", "NVENC", "#f0ad4e", 100), ("dec", "NVDEC", "#ff7eb6", 100), ("temp", "GPU 溫度", "#ff6577", 100)]
         r = 0
-        for key, label, color, vmax in spec:
+        for key, label, col_, vmax in spec:
             k = QLabel(label); k.setObjectName("k")
             v = QLabel("—"); v.setObjectName("v"); v.setMinimumWidth(66); v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            sp = Sparkline(color, vmax); sp.setFixedSize(84, 18)
+            sp = Sparkline(col_, vmax); sp.setFixedSize(84, 18)
             g.addWidget(k, r, 0); g.addWidget(sp, r, 1); g.addWidget(v, r, 2)
             self.rows[key] = (v, sp)
             r += 1
@@ -2876,9 +2876,9 @@ class PerfPage(QWidget):
                 ("enc", "NVENC（編碼）", "#f0ad4e", 100), ("dec", "NVDEC（解碼）", "#ff7eb6", 100),
                 ("temp", "GPU 溫度", "#ff6577", 100), ("power", "GPU 功耗", "#ffd166", None), ("vram", "顯示記憶體", "#7ee081", 100),
                 ("fps", "轉檔速度", "#4dc9ff", None)]
-        for i, (k, title, color, vmax) in enumerate(spec):
+        for i, (k, title, col_, vmax) in enumerate(spec):
             c = card(title)
-            sp = Sparkline(color, vmax); sp.setMinimumHeight(46)
+            sp = Sparkline(col_, vmax); sp.setMinimumHeight(46)
             c.layout().addWidget(sp)
             c.spark = sp
             grid.addWidget(c, i // 3, i % 3)
@@ -3827,7 +3827,10 @@ class LogPage(QWidget):
     def show_file(self, *_):
         p = core.LOG_DIR / self.files.currentText() if self.files.currentText() else None
         if p and p.exists():
-            data = p.read_bytes()[-200_000:].decode("utf-8", "replace")
+            with open(p, "rb") as f_:
+                f_.seek(0, 2)
+                f_.seek(max(0, f_.tell() - 200_000))
+                data = f_.read().decode("utf-8", "replace")
             self.txt.setPlainText(data)
             self.txt.verticalScrollBar().setValue(self.txt.verticalScrollBar().maximum())
 

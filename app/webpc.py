@@ -1311,7 +1311,10 @@ def issues() -> dict:
     errs, acts = [], []
     now = time.time()
     try:
-        txt = (core.LOG_DIR / "job_log.txt").read_text(encoding="utf-8", errors="replace")[-600_000:]
+        with open(core.LOG_DIR / "job_log.txt", "rb") as f_:      # 只讀最後 600 KB（檔案很大時不整個讀進來）
+            f_.seek(0, 2)
+            f_.seek(max(0, f_.tell() - 600_000))
+            txt = f_.read().decode("utf-8", errors="replace")
     except OSError:
         txt = ""
     cur = None
@@ -1362,7 +1365,17 @@ def logx_make(minutes=None, t_from=None, t_to=None) -> dict:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(core.LOG_DIR.glob("*.txt")):
             keep, on = [], False
-            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:                                   # 最近幾小時的：大檔只讀後面 16 MB（自動上傳每 30 分鐘一次，不要每次整個檔掃一遍跟轉檔搶 CPU）
+                sz = f.stat().st_size
+                if sz > (16 << 20) and fr > time.time() - 6 * 3600:
+                    with f.open("rb") as fh:
+                        fh.seek(sz - (16 << 20))
+                        txt = fh.read().decode("utf-8", errors="replace")
+                else:
+                    txt = f.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for line in txt.splitlines():
                 m = _re.match(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]", line)
                 if m:
                     try:
