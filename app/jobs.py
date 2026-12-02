@@ -1610,7 +1610,9 @@ def run_video(job: Job):
                     if gs is not None:
                         try:                                       # 🧪 自動調校：這一段用哪組（只影響速度）
                             import autotune
-                            gs.apply_tune(autotune.current())
+                            t_ = autotune.current()
+                            gs.apply_tune(t_)
+                            autotune.apply_process(t_)
                         except Exception as e_:
                             core.log(f"autotune: {e_}", "job_log.txt")
                     if prev is None or k != prev + 1:              # start (or jump): open decoders for this run

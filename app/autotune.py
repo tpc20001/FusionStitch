@@ -17,8 +17,9 @@ import time
 
 import core
 
-KNOBS = [("depth", [2, 3]), ("seam_lock", [True, False]), ("seam_thread", [False, True])]
-NAMES = {"depth": "顯示卡排隊張數", "seam_lock": "接縫表輪流算", "seam_thread": "接縫表另開執行緒"}
+KNOBS = [("depth", [2, 3]), ("seam_lock", [True, False]), ("seam_thread", [False, True]), ("gil", [2, 5])]
+NAMES = {"depth": "顯示卡排隊張數", "seam_lock": "接縫表輪流算", "seam_thread": "接縫表另開執行緒",
+         "gil": "Python 換手間隔"}
 WIN_FRAMES = 3600          # 一個時段約幾格（2 條 × 2 段 × 900 格）
 MIN_RUNS = 3
 GAIN = 1.03
@@ -34,6 +35,7 @@ def on() -> bool:
 def _state() -> dict:
     st = core.cfg("autotune") or {}
     st.setdefault("best", {"depth": 3, "seam_lock": True, "seam_thread": False})
+    st["best"].setdefault("gil", 2)
     st.setdefault("i", 0)
     st.setdefault("runs", {})
     st.setdefault("done", False)
@@ -110,6 +112,8 @@ def report(frames: int):
 def _vtxt(k, v):
     if k == "depth":
         return f"{v} 張"
+    if k == "gil":
+        return f"{v} ms"
     return "開" if v else "關"
 
 
@@ -121,7 +125,16 @@ def status() -> dict:
     st = _state()
     k = KNOBS[st["i"] % len(KNOBS)][0] if not st["done"] else None
     return {"on": on(), "done": st["done"], "best": _cfg_txt(st["best"]), "testing": NAMES.get(k) if k else None,
-            "runs": {NAMES[kk]: {_vtxt(kk, v if kk == "depth" else v == "True"): r for v, r in rv.items()}
+            "runs": {NAMES[kk]: {_vtxt(kk, v if kk in ("depth", "gil") else v == "True"): r for v, r in rv.items()}
                      for kk, rv in st["runs"].items() if kk in NAMES},
             "window": {"cfg": _cfg_txt(_W["cfg"]) if _W["cfg"] else "", "frames": _W["frames"], "need": WIN_FRAMES},
             "log": [x["msg"] for x in st["log"][-5:]]}
+
+
+def apply_process(cfg: dict):
+    """整個程式的開關（不是每條拼接各自的）：Python 換手間隔."""
+    if "gil" in cfg:
+        import sys
+        v = max(1, min(10, int(cfg["gil"]))) / 1000.0
+        if abs(sys.getswitchinterval() - v) > 1e-6:
+            sys.setswitchinterval(v)
