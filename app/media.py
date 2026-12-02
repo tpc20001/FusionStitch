@@ -26,8 +26,34 @@ def _probe_cached(path: str, mtime: float) -> dict:
     return ff.probe(path)
 
 
+_MT: dict = {}           # 路徑 → (查的時間, 修改時間)：2 分鐘內不再去問硬碟（網路磁碟一問就慢）
+_TLC: dict = {}          # 檔案清單 → (時間, Timeline)
+
+
 def probe(path: str) -> dict:
-    return _probe_cached(path, os.path.getmtime(path))
+    import time as _t
+    c = _MT.get(path)
+    now = _t.time()
+    if c and now - c[0] < 120:
+        mt = c[1]
+    else:
+        mt = os.path.getmtime(path)
+        _MT[path] = (now, mt)
+    return _probe_cached(path, mt)
+
+
+def timeline_nowait(files: list[str]) -> "Timeline":
+    """畫面執行緒用：有現成的就回；沒有 → 背景去讀，這次丟 LookupError（呼叫的人用預設值）。其他執行緒照常讀."""
+    import time as _t
+    k = tuple(files)
+    c = _TLC.get(k)
+    if c and _t.time() - c[0] < 600:
+        return c[1]
+    import bgwork
+    if bgwork.on_ui():
+        bgwork.later(("tl", k), timeline, list(files))
+        raise LookupError("背景讀取中")
+    return timeline(files)
 
 
 @dataclass
@@ -68,6 +94,17 @@ class Timeline:
 
 
 def timeline(files: list[str]) -> Timeline:
+    import time as _t
+    k = tuple(files)
+    c = _TLC.get(k)
+    if c and _t.time() - c[0] < 600:
+        return c[1]
+    tl = _timeline(files)
+    _TLC[k] = (_t.time(), tl)
+    return tl
+
+
+def _timeline(files: list[str]) -> Timeline:
     infos = [probe(p) for p in files]
     i0 = infos[0]
     tl = Timeline(files=list(files), fps=i0["fps"], fps_str=i0["fps_str"], width=i0["width"],

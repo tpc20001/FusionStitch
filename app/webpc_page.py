@@ -869,7 +869,7 @@ function lvBody(box){const v=LVV||{};const P=v.peers||[];const W={0:"閒著",1:"
   box.innerHTML=`<button class="lvx" data-lvx="1">✕</button><h3>🤝 效能分配</h3><div><span class="lvbig" style="color:${LVCOL(v.lv||10)}">Lv ${v.lv??"–"}</span> <b>／10</b> <span class="lvmu">${v.cap!=null?`這邊最多用 ${Math.round(v.cap)}%（現在 ${Math.round((v.level||1)*100)}%）`:"不限"}</span></div>
 <div style="margin:4px 0">${esc(v.why||"")}</div>${(v.stalled||[]).length?`<div style="margin:4px 0;color:#ff9f43">⚠ ${v.stalled.map(x=>esc(x.name)+"："+esc(x.why)).join("、")} → 當作卡住，大家照常全力跑</div>`:""}<div class="lvmu">顯示卡現在 ${v.gpu==null?"—":Math.round(v.gpu)+"%"}</div>
 <div class="lvrow"><span>🔝 FusionStitch 最多用到</span><input type="range" min="30" max="95" step="5" value="${v.max_use||95}" data-lvk="max_use" style="flex:1;min-width:120px"><b data-lvmu>${v.max_use||95}%</b></div>
-<div class="lvmu" style="margin:-2px 0 6px">最高 95%：至少留 5% 給電腦，畫面、關程式都還按得動，不會整台卡死</div>
+<div class="lvmu" style="margin:-2px 0 6px">拉到最右邊 95%＝不限速（轉檔本來就排在比一般程式低的優先，電腦還按得動）；拉低才會讓轉檔每分鐘休息</div>
 <div class="lvrow"><label style="font-weight:800"><input type="checkbox" data-lvk="max_only" ${v.max_only?"checked":""}> ☑ 只聽這個拉桿（不跟別的程式分配、不讓路；下面的設定都不管）</label></div>
 <div class="${v.max_only?"lvoff":""}">
 <div class="lvrow"><label><input type="checkbox" data-lvk="on" ${v.on?"checked":""}> 🤝 握手（跟這台電腦上的程式互相分配效能）</label></div>

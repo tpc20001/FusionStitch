@@ -410,6 +410,12 @@ class LibraryPage(QWidget):
     COLS = ["", "素材", "拍攝時間", "長度", "章節", "素材大小", "成品大小", "360 音訊", "狀態"]
     OUT, WAV, ST = 6, 7, 8
 
+    def _empty_upd(self, *_):
+        try:                                     # 熱更新後舊頁面的表格已經刪掉了：別讓它報錯
+            self.empty_lab.setVisible(self.table.rowCount() == 0)
+        except RuntimeError:
+            pass
+
     def __init__(self, main):
         super().__init__()
         self.main = main
@@ -466,7 +472,7 @@ class LibraryPage(QWidget):
         el.addWidget(self.empty_lab)
         m = self.table.model()
         for sig in (m.rowsInserted, m.rowsRemoved, m.modelReset):
-            sig.connect(lambda *_: self.empty_lab.setVisible(self.table.rowCount() == 0))
+            sig.connect(self._empty_upd)
         tip = QLabel("提示：雙擊素材開啟預覽校正；狀態「已轉檔」是依輸出資料夾裡有沒有同編號的成品判斷。")
         tip.setObjectName("sub")
         l.addWidget(tip)

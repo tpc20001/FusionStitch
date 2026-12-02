@@ -72,7 +72,7 @@ vec3 seamAdjust(vec3 dc, float sgn) {
 
 import os as _os
 import threading as _threading
-SEAM_EVERY = max(1, int(_os.environ.get("FS_SEAM_EVERY", "1") or 1))   # 接縫融合 is measured on every N-th frame at full rate (see _seam_tables)
+SEAM_EVERY = max(1, int(_os.environ.get("FS_SEAM_EVERY", "2") or 1))   # 2026-12-03：抽樣看到接縫融合表佔轉檔執行緒 17～36%，改成隔一格量一次、中間線性補   # 接縫融合 is measured on every N-th frame at full rate (see _seam_tables)
 
 # Several stitchers run in one process (同時 2～3 段, each in its own thread), next to the threads that
 # read the decoders and feed the encoders, and all of them share Python's GIL. In V2.11.0 that made

@@ -80,6 +80,10 @@ def source_bytes(clip: dict) -> int:
     hit = _SB.get(k)
     if hit and time.time() - hit[0] < 60:
         return hit[1]
+    import bgwork
+    if bgwork.on_ui():                          # 畫面執行緒不等硬碟：先回舊的（沒有就 0），背景去算
+        bgwork.later(("sb", k), source_bytes, dict(clip))
+        return hit[1] if hit else 0
     n = 0
     for key in ("front", "back", "wavs"):
         for f in clip.get(key) or []:
@@ -209,7 +213,7 @@ def guess_job(j) -> float | None:
     g = None
     try:
         import media
-        tl = media.timeline(j.clip["front"])
+        tl = media.timeline_nowait(j.clip["front"])
         sp = float(j.opts.get("speed") or 1.0)
         step = max(1, int(round(sp))) if sp >= 1 else 1
         start, end = float(j.opts.get("start") or 0), float(j.opts.get("end") or 0) or tl.duration
@@ -224,6 +228,8 @@ def guess_job(j) -> float | None:
             except Exception:
                 lv_ = 1.0
             g = E["prep"] + frames / p["fps"] / lv_ + E["fin"]
+    except LookupError:
+        return None                                 # 影片資訊背景讀取中：下次再算（不記住）
     except Exception:
         g = None
     _guess_cache[j.id] = g
@@ -315,10 +321,12 @@ def _out_seconds(j) -> float:
     d = 0.0
     try:
         import media
-        tl = media.timeline(j.clip["front"])
+        tl = media.timeline_nowait(j.clip["front"])
         start, end = float(j.opts.get("start") or 0), float(j.opts.get("end") or 0) or tl.duration
         sp = float(j.opts.get("speed") or 1.0)
         d = max(1.0, (end - start) / (sp if sp >= 1 else 1.0))
+    except LookupError:
+        return 0.0                                  # 背景讀取中：下次再算（不記住）
     except Exception:
         d = 0.0
     _dur_cache[j.id] = d
@@ -357,7 +365,7 @@ def expected(j) -> dict:
     p = prior(w, step, j.opts.get("preset"))
     try:
         import media
-        fps = media.timeline(j.clip["front"]).fps
+        fps = media.timeline_nowait(j.clip["front"]).fps
     except Exception:
         fps = 29.97
     if p["fps"]:

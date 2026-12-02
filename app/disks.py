@@ -108,6 +108,14 @@ def info(path: str) -> dict:
     hit = _INFO.get(k)
     if hit and time.time() - hit[0] < 5:
         return dict(hit[1])
+    import bgwork
+    if bgwork.on_ui():                          # 畫面執行緒不等硬碟：先回舊的，背景去讀
+        def _bg(path=path, k=k):
+            _INFO[k] = (time.time(), _info_now(path))
+        bgwork.later(("disk", k), _bg)
+        if hit:
+            return dict(hit[1])
+        return {"drive": path, "kind": "", "model": "", "label": "", "total": 0, "free": 0}
     out = _info_now(path)
     _INFO[k] = (time.time(), out)
     return dict(out)

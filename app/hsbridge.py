@@ -134,11 +134,12 @@ def _compute():
         d = {**d, "mode": "alone", "cpu_cap": None, "nvenc_cap": None, "no_new_heavy": False, "why": "握手關著"}
     if core.cfg("max_only"):                           # ☑ 只聽拉桿：不跟別的程式分配、不讓路
         mu_ = max_use()
-        d = {"mode": "alone", "cpu_cap": float(mu_) if mu_ < 100 else None, "nvenc_cap": None, "no_new_heavy": False,
+        d = {"mode": "alone", "cpu_cap": float(mu_) if mu_ < 95 else None, "nvenc_cap": None, "no_new_heavy": False,
              "level": max(1, min(10, round(mu_ / 10))), "why": f"只聽拉桿：最多用 {mu_}%（不跟別的程式分配）",
              "stalled": d.get("stalled") or []}
     mu = max_use()                                     # 🔝 最多用到幾 %（使用者的拉桿，最高 95：留 5% 讓電腦不會卡死）
-    if mu < 100 and (d.get("cpu_cap") is None or float(d["cpu_cap"]) > mu):
+    # 95%＝不限速：轉檔本來就用「比一般低」的優先，電腦還按得動；拉到 95 還要它每分鐘休息，實測會慢 10% 以上（2026-12-03 抽樣）
+    if mu < 95 and (d.get("cpu_cap") is None or float(d["cpu_cap"]) > mu):
         d = {**d, "cpu_cap": float(mu), "why": (d.get("why") or "") + f"（上限 {mu}%）"}
     old = _g["d"].get("mode")
     _g.update(d=d, t=now)
