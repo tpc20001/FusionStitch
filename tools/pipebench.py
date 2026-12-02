@@ -98,3 +98,21 @@ if os.name == "nt":
             frames += 1
         p.wait()
         print(f"PIPEBENCH peek {want >> 10} KB: {frames} frames, {wakes / max(1, frames):.1f} wakes/frame, {time.time() - t:.2f}s")
+
+# 真的 FrameReader（CPU 解碼一個測試檔）
+tmpd = os.path.join(os.environ.get("TEMP", "/tmp"), "fs_pb")
+os.makedirs(tmpd, exist_ok=True)
+mp = os.path.join(tmpd, "GPFR0001.MP4")
+subprocess.run([FF, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=3008x3008:rate=30",
+                "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", mp])
+tl = media.timeline([mp])
+t = time.time()
+r = media.FrameReader(tl, 0, 100, raw=True, gpu=False, ring=True)
+r.start()
+k = 0
+while True:
+    it = r.q.get(timeout=60)
+    if it is None:
+        break
+    k += 1
+print(f"PIPEBENCH FrameReader: {k} frames, {r.n_reads / max(1, r.n_frames):.1f} reads/frame, {time.time() - t:.2f}s, error={r.error}")

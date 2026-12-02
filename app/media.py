@@ -12,6 +12,7 @@ import os
 import queue
 import struct
 import subprocess
+import time
 import threading
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -120,6 +121,26 @@ FAST_PIPE = os.environ.get("FS_FAST_PIPE", "1") != "0"
 BIG_PIPE = os.environ.get("FS_BIG_PIPE", "1") != "0"
 
 
+def _peeker(proc):
+    """Windows 大管線：回傳「管線裡現在有幾個位元組」的函式；其他情況 None."""
+    if os.name != "nt" or not getattr(proc, "_bigpipe", False) or _safe():
+        return None
+    try:
+        import ctypes
+        import msvcrt
+        k32 = ctypes.windll.kernel32
+        h = msvcrt.get_osfhandle(proc.stdout.fileno())
+        av = ctypes.c_ulong()
+
+        def peek() -> int:
+            if not k32.PeekNamedPipe(h, None, 0, None, ctypes.byref(av), None):
+                return 1 << 30                    # 問不到（例如寫的那端關了）：直接去讀
+            return av.value
+        return peek
+    except Exception:
+        return None
+
+
 def _safe() -> bool:
     """🛟 安全模式（連續失敗後自動打開）：這一輪的加速新做法先不用."""
     try:
@@ -164,6 +185,7 @@ def popen_bigpipe(cmd: list, creationflags=0) -> subprocess.Popen:
             finally:
                 os.close(wfd)
             p.stdout = open(msvcrt.open_osfhandle(r, os.O_RDONLY), "rb", buffering=0)
+            p._bigpipe = True
             return p
         except Exception:
             pass
@@ -268,7 +290,21 @@ class FrameReader(threading.Thread):
                     else:
                         buf = bytearray(self.size)
                     view, got = memoryview(buf), 0
+                    peek = getattr(self.proc, "_peek", 0)
+                    if peek == 0:
+                        peek = _peeker(self.proc)
+                        try:
+                            self.proc._peek = peek
+                        except Exception:
+                            pass
                     while got < self.size:
+                        if peek is not None:
+                            # 等管線裡有一整張再讀（Windows CI 實測：每張醒來 3～4 次，原本 300 次），
+                            # 讀的執行緒不用一直搶 Python 的鎖；ffmpeg 結束了就照有多少讀多少
+                            av = peek()
+                            if av < self.size - got and self.proc.poll() is None and not self.stop_flag:
+                                time.sleep(0.002)
+                                continue
                         n = self.proc.stdout.readinto(view[got:])
                         if not n:
                             break
