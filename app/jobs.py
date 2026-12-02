@@ -1698,31 +1698,32 @@ def run_video(job: Job):
                                 break
                             fi_ = min(count_src - 1, (k * seg + written) * step)
                             if use_gpu:
-                                if stab_S is not None:
-                                    gs.set_rotation(stab_S[min(len(stab_S) - 1, fi_)])
-                                if track_C is not None:
-                                    row = track_C[min(len(track_C) - 1, fi_)]
-                                    gs.set_lens_color(row[:6], row[6:])
-                                if omega is not None:
-                                    gs.set_omega(omega[min(len(omega) - 1, fi_)], rs_ms / 1000.0)
-                                if expo_E is not None:
-                                    gs.set_exposure(expo_E[min(len(expo_E) - 1, fi_)])
-                                if lens_E is not None:
-                                    gs.set_lens_tone(fusionlook.tone_tables(lens_E[min(len(lens_E) - 1, fi_)]))
-                                if path_V is not None:
-                                    j_ = min(len(path_V["yaw"]) - 1, fi_)
-                                    gs.set_view({f_: float(path_V[f_][j_]) for f_ in ("yaw", "pitch", "roll", "fov")})
-                                buf = ring[n_out % len(ring)]
-                                n_out += 1
-                                t_ = time.perf_counter()
-                                ok_push = gs.push(memoryview(fr), memoryview(bk), buf)
-                                t2_ = time.perf_counter()
-                                tm_["gpu"] += t2_ - t_
-                                if ok_push:
-                                    w.put(buf, job)
-                                    tm_["put"] += time.perf_counter() - t2_
-                                    if time.time() - getattr(job, "_live_t", 0) > 2.5:
-                                        _live_grab(job, buf, ow, oh, bits)
+                                with gs.frame():                 # 一格只切換一次顯示卡 context
+                                    if stab_S is not None:
+                                        gs.set_rotation(stab_S[min(len(stab_S) - 1, fi_)])
+                                    if track_C is not None:
+                                        row = track_C[min(len(track_C) - 1, fi_)]
+                                        gs.set_lens_color(row[:6], row[6:])
+                                    if omega is not None:
+                                        gs.set_omega(omega[min(len(omega) - 1, fi_)], rs_ms / 1000.0)
+                                    if expo_E is not None:
+                                        gs.set_exposure(expo_E[min(len(expo_E) - 1, fi_)])
+                                    if lens_E is not None:
+                                        gs.set_lens_tone(fusionlook.tone_tables(lens_E[min(len(lens_E) - 1, fi_)]))
+                                    if path_V is not None:
+                                        j_ = min(len(path_V["yaw"]) - 1, fi_)
+                                        gs.set_view({f_: float(path_V[f_][j_]) for f_ in ("yaw", "pitch", "roll", "fov")})
+                                    buf = ring[n_out % len(ring)]
+                                    n_out += 1
+                                    t_ = time.perf_counter()
+                                    ok_push = gs.push(memoryview(fr), memoryview(bk), buf)
+                                    t2_ = time.perf_counter()
+                                    tm_["gpu"] += t2_ - t_
+                                    if ok_push:
+                                        w.put(buf, job)
+                                        tm_["put"] += time.perf_counter() - t2_
+                                        if time.time() - getattr(job, "_live_t", 0) > 2.5:
+                                            _live_grab(job, buf, ow, oh, bits)
                             else:
                                 if enhance.active(opts.get("grade")):
                                     fr, bk = enhance.planes(fr, opts.get("grade")), enhance.planes(bk, opts.get("grade"))

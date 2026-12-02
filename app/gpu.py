@@ -776,7 +776,7 @@ class GPUStitcher:
         kind = self.spec.get("type")
         V = camerapath.view_matrix(kind, v)
         K = camerapath.flat_k(v.get("fov", 90.0)) if kind == "flat" else camerapath.planet_k(v.get("fov", 270.0))
-        with self.ctx:
+        with self._c():
             if "uPlanetV" in self.prog:
                 self.prog["uPlanetV"].value = tuple(V.T.flatten())
             if "uPlanetK" in self.prog:
@@ -785,7 +785,7 @@ class GPUStitcher:
     def set_lens_color(self, front6, back6):
         """Per-frame lens colour match (colour track)."""
         self._lens_colors = (list(front6), list(back6))
-        with self.ctx:
+        with self._c():
             for c, (na, nb) in ((front6, ("uCfA", "uCfB")), (back6, ("uCbA", "uCbB"))):
                 if na in self.prog:
                     self.prog[na].value = tuple(float(x) for x in c[:3])
@@ -794,7 +794,7 @@ class GPUStitcher:
     def set_lens_tone(self, tables):
         """Per-frame 原廠鏡頭曝光: (2, 256) gain by brightness for the front / back lens, or None."""
         self._lens_tone = None if tables is None else np.ascontiguousarray(tables, np.float32)
-        with self.ctx:
+        with self._c():
             if self._lens_tone is not None:
                 self.lt_tex.write(self._lens_tone.tobytes())
             if "uLtOn" in self.prog:
@@ -805,13 +805,13 @@ class GPUStitcher:
         if self._gA is None or "gA" not in self.prog:
             return
         a = self._gA
-        with self.ctx:
+        with self._c():
             self.prog["gA"].value = (a[0] + float(ev), a[1], a[2], a[3])
 
     def set_omega(self, omega, readout_s: float):
         """Per-frame rolling-shutter correction (dynamic mode only): angular velocity (rad/s,
         camera frame) and sensor readout time in seconds (0 = off)."""
-        with self.ctx:
+        with self._c():
             if "uOmega" in self.prog:
                 self.prog["uOmega"].value = tuple(float(x) for x in omega)
                 self.prog["uRS"].value = float(readout_s)
@@ -820,7 +820,7 @@ class GPUStitcher:
         """Per-frame stabilisation S (view -> camera), dynamic mode only."""
         p = dict(self.params)
         p["_stab"] = None if S is None else S
-        with self.ctx:
+        with self._c():
             mats = {"uGT": geo.global_rotation(p).T, "uRfT": geo.lens_rotation(p, "front").T,
                     "uRbT": geo.lens_rotation(p, "back").T}
             for name, M in mats.items():
@@ -935,7 +935,7 @@ class GPUStitcher:
         """Pipelined: start frame N on the GPU, then copy frame N-1 into dst.
         Returns False for the very first call (nothing finished yet)."""
         D = self.depth
-        with self.ctx:
+        with self._c():
             got = False
             if self._sg_pool is None:
                 # Draw first (with the seam measurement, in this thread): the GPU works on frame N
@@ -958,6 +958,27 @@ class GPUStitcher:
                 self._render_now(front, back, self.pbos[self.n % D], tables)
                 self.n += 1
         return got
+
+    def frame(self):
+        """一格的參數＋拼接只切換一次顯示卡的 context（原本每個 set_* 各切一次，一格切 5 次以上，
+        每次切都要驅動程式做事、又佔著 Python 的鎖；抽樣：「每格參數」約佔 7%）."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def _cm():
+            if getattr(self, "_ctx_on", False):
+                yield
+                return
+            with self.ctx:
+                self._ctx_on = True
+                try:
+                    yield
+                finally:
+                    self._ctx_on = False
+        return _cm()
+
+    def _c(self):
+        return _NO_LOCK if getattr(self, "_ctx_on", False) else self.ctx
 
     def apply_tune(self, t: dict):
         """🧪 自動調校：每一段開始前（顯示卡上沒有排隊的畫面時）換設定；畫質都一樣."""
@@ -988,7 +1009,7 @@ class GPUStitcher:
         if self.done >= self.n:
             self.n = self.done = 0
             return False
-        with self.ctx:
+        with self._c():
             self._collect(self.pbos[self.done % self.depth], dst)
         self.done += 1
         return True
