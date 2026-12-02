@@ -67,3 +67,34 @@ for label, extra in (("direct", ["-avioflags", "direct"]),
         print(f"PIPEBENCH variant {label}: {r[0]} frames, {r[1]:.1f} reads/frame, {r[2]:.2f}s")
     except Exception as e:
         print(f"PIPEBENCH variant {label}: error {e}")
+
+# 等管線裡有一大塊再讀（PeekNamedPipe）：Python 醒來的次數
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    k32 = ctypes.windll.kernel32
+    for want in (1 << 20, 4 << 20, size):
+        p = media.popen_bigpipe(cmd)
+        h = msvcrt.get_osfhandle(p.stdout.fileno())
+        av = ctypes.c_ulong()
+        buf = bytearray(size)
+        wakes = frames = 0
+        t = time.time()
+        while True:
+            v, got = memoryview(buf), 0
+            while got < size:
+                wakes += 1
+                k32.PeekNamedPipe(h, None, 0, None, ctypes.byref(av), None)
+                need = min(want, size - got)
+                if av.value < need and p.poll() is None:
+                    time.sleep(0.002)
+                    continue
+                n = p.stdout.readinto(v[got:got + max(av.value, 1)] if av.value else v[got:])
+                if not n:
+                    break
+                got += n
+            if got < size:
+                break
+            frames += 1
+        p.wait()
+        print(f"PIPEBENCH peek {want >> 10} KB: {frames} frames, {wakes / max(1, frames):.1f} wakes/frame, {time.time() - t:.2f}s")
