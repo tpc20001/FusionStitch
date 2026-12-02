@@ -278,6 +278,7 @@ class OutputsPage(QWidget):
                            if folder or self.fsel.count() > 1 else "請先在素材庫選擇素材資料夾")
         self.list.clear()
         total, n_new, n_bad = 0, 0, 0
+        self._srcmap = self._sources()
         for p in fs:
             st = p.stat()
             total += st.st_size
@@ -286,7 +287,8 @@ class OutputsPage(QWidget):
             it = QListWidgetItem(self._blank, self._label(p, self.info.get(str(p)), new))
             it.setData(Qt.UserRole, str(p))
             it.setData(Qt.UserRole + 1, new)
-            it.setToolTip(str(p))
+            src_ = self._srcmap.get(p.name.lower(), "")
+            it.setToolTip(f"來源：{src_ or '（不知道：不是這台轉的，或已從佇列清掉）'}\n　　　　輸出：{p}")
             it.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
             self.list.addItem(it)
             key = str(p)
@@ -342,9 +344,28 @@ class OutputsPage(QWidget):
                 return history.source_bytes(c)
         return 0
 
+    def _sources(self) -> dict:
+        """成品檔名 → 原始素材（前鏡頭檔）：從轉檔佇列查."""
+        m = {}
+        try:
+            from PySide6.QtWidgets import QApplication
+            q = getattr(QApplication.instance(), "_fs_queue", None)
+            for j in (q.jobs if q else []):
+                fs_ = j.clip.get("front") or []
+                if j.output and fs_:
+                    m[os.path.basename(j.output).lower()] = fs_[0]
+        except Exception:
+            pass
+        return m
+
     def _label(self, p: Path, info: dict | None, new: bool) -> str:
         when = datetime.fromtimestamp(p.stat().st_mtime).strftime("%m/%d %H:%M")
         head = ("● 新　" if new else "") + p.name
+        src_ = getattr(self, "_srcmap", {}).get(p.name.lower(), "")
+        if src_:                                            # 來源：日期資料夾\檔名（完整路徑在滑鼠提示）
+            parts_ = Path(src_).parts
+            top_ = next((x for x in reversed(parts_[:-1]) if not re.match(r"^\d{3}G[A-Z]{4}$", x, re.I)), "")
+            head += f"\n來源 {top_}\\{Path(src_).name}"
         if not info:
             return f"{head}\n{when}　{fmt_bytes(p.stat().st_size)}"
         ok = self._verdict(p, info)

@@ -2399,7 +2399,7 @@ class EditorPage(QWidget):
 
 # ======================================================================== queue page
 class QueuePage(QWidget):
-    COLS = ["#", "素材", "狀態", "進度", "速度", "剩餘", "輸出"]
+    COLS = ["#", "素材", "狀態", "進度", "速度", "剩餘", "來源／輸出"]
     STATUS = {"queued": "排隊中", "running": "轉檔中", "paused": "已暫停", "done": "完成", "error": "失敗", "cancelled": "已取消"}
 
     def __init__(self, main):
@@ -2535,7 +2535,7 @@ class QueuePage(QWidget):
         # queue order = conversion order, so no sorting here (use 上移／下移)
         self.kit = TableKit(self.table, "queue", self.COLS, {0: 40, 1: 150, 2: 80, 3: 220, 4: 90, 5: 90},
                             {0: "center", 2: "center", 4: "right_pad", 5: "right_pad"}, sortable=False)
-        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.verticalHeader().setDefaultSectionSize(40)      # 來源／輸出 兩行
         self.table.cellDoubleClicked.connect(lambda r, c: self.action("open"))
         l.addWidget(self.table, 1)
         self.detail = QLabel(""); self.detail.setObjectName("sub"); self.detail.setWordWrap(True)
@@ -2722,6 +2722,11 @@ class QueuePage(QWidget):
             set_cfg("out_folder_mode", "beside")
         self.main._out_cache = (0, None, [])
 
+    @staticmethod
+    def _io(j) -> str:
+        src = (j.clip.get("front") or [""])[0]
+        return f"{src}\n　　　　{j.output or ''}"
+
     def refresh(self):
         q = job_queue()
         js = list(q.jobs)
@@ -2735,7 +2740,10 @@ class QueuePage(QWidget):
                     if c == 3:
                         pb = QProgressBar(); pb.setRange(0, 1000); self.table.setCellWidget(r, c, pb)
                     else:
-                        self.table.setItem(r, c, QTableWidgetItem(""))
+                        it_ = QTableWidgetItem("")
+                        if c == 6:                     # 來源（上）／輸出（下，往右縮四個全形字）：字小一點
+                            f_ = it_.font(); f_.setPointSizeF(max(7.0, f_.pointSizeF() - 1.5)); it_.setFont(f_)
+                        self.table.setItem(r, c, it_)
             self.table.clearSelection()
             for r, jid in enumerate(ids):
                 if jid in sel:
@@ -2750,7 +2758,7 @@ class QueuePage(QWidget):
                 stxt = "重試中"
             vals = [str(j.id), j.title, stxt, None,
                     f"{j.fps:.1f} fps" if j.status == "running" else "",
-                    fmt_dur(self._left(j)) if j.status == "running" else "", j.output]
+                    fmt_dur(self._left(j)) if j.status == "running" else "", self._io(j)]
             for c, v in enumerate(vals):
                 if v is None:
                     pb = self.table.cellWidget(r, 3)
@@ -2767,6 +2775,8 @@ class QueuePage(QWidget):
                 it = self.table.item(r, c)
                 if it.text() != v:
                     it.setText(v)
+                    if c == 6:
+                        it.setToolTip("來源：" + v.replace("\n　　　　", "\n輸出："))
                 if c == 2:
                     it.setToolTip(j.message or "")
                     if v.startswith("⚠"):
