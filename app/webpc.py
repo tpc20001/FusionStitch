@@ -626,7 +626,20 @@ def _out_folder() -> Path | None:
     return output_folder(w.folder)
 
 
+_OC: dict = {}
+
+
 def outputs(sel: str = "") -> dict:
+    """（15 秒內同一個選擇重用：每支手機每 30 秒、成品頁每幾秒都在問，成品資料夾在網路磁碟上每次讀全部檔案很慢）"""
+    c = _OC.get(sel)
+    if c and time.time() - c[0] < 15:
+        return c[1]
+    v = _outputs(sel)
+    _OC[sel] = (time.time(), v)
+    return v
+
+
+def _outputs(sel: str = "") -> dict:
     """Videos of every folder on the 成品 list (or only folder `sel`, its index), newest first."""
     import outfolders
     fs = outfolders.all_()
@@ -683,6 +696,7 @@ def requeue_output(name: str) -> dict:
 
 
 def delete_output(name: str) -> dict:
+    _OC.clear()                                        # 刪了檔：成品清單重讀
     p = output_path(name)
     if not p:
         return {"ok": False, "message": "找不到這個成品"}
