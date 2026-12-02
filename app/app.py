@@ -2495,6 +2495,17 @@ class QueuePage(QWidget):
         self.hs_mem_menu.aboutToShow.connect(self._hs_mem_fill); hr.addWidget(self.hs_mem)
         hr.addStretch(1)
         l.addLayout(hr)
+        mr = QHBoxLayout()                                   # 🔝 最多用到幾 %（最高 95：留 5% 給電腦，不會整台卡死）
+        mr.addWidget(QLabel("🔝 FusionStitch 最多用到"))
+        self.mu_sl = QSlider(Qt.Horizontal); self.mu_sl.setRange(6, 19); self.mu_sl.setFixedWidth(220)
+        self.mu_sl.setToolTip("轉檔最多用電腦的幾 %（30～95%）。最高 95%：至少留 5%，畫面、關程式都還按得動")
+        import hsbridge as _hsb
+        self.mu_sl.setValue(_hsb.max_use() // 5)
+        self.mu_lab = QLabel(f"{_hsb.max_use()}%"); self.mu_lab.setFixedWidth(50)
+        self.mu_sl.valueChanged.connect(lambda v: self.mu_lab.setText(f"{v * 5}%"))
+        self.mu_sl.sliderReleased.connect(lambda: self._hs_act(max_use=self.mu_sl.value() * 5))
+        mr.addWidget(self.mu_sl); mr.addWidget(self.mu_lab); mr.addStretch(1)
+        l.addLayout(mr)
         self.hs_now = QLabel(""); self.hs_now.setObjectName("sub"); self.hs_now.setWordWrap(True); l.addWidget(self.hs_now)
         self.df_on = QCheckBox("✅ 原檔資料夾轉完自動改名（20261121 → 20261121-FS DONE）")
         self.df_on.setToolTip("日期資料夾裡的影片全部轉好、沒有失敗才改；只改最外層的日期資料夾，100GBACK／100GFRNT 和影片檔名都不動，不刪任何檔案")

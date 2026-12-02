@@ -853,6 +853,8 @@ function lvBody(box){const v=LVV||{};const P=v.peers||[];const W={0:"閒著",1:"
   const left=(v.boost_until||0)-Date.now()/1000;
   box.innerHTML=`<button class="lvx" data-lvx="1">✕</button><h3>🤝 效能分配</h3><div><span class="lvbig" style="color:${LVCOL(v.lv||10)}">Lv ${v.lv??"–"}</span> <b>／10</b> <span class="lvmu">${v.cap!=null?`這邊最多用 ${Math.round(v.cap)}%（現在 ${Math.round((v.level||1)*100)}%）`:"不限"}</span></div>
 <div style="margin:4px 0">${esc(v.why||"")}</div>${(v.stalled||[]).length?`<div style="margin:4px 0;color:#ff9f43">⚠ ${v.stalled.map(x=>esc(x.name)+"："+esc(x.why)).join("、")} → 當作卡住，大家照常全力跑</div>`:""}<div class="lvmu">顯示卡現在 ${v.gpu==null?"—":Math.round(v.gpu)+"%"}</div>
+<div class="lvrow"><span>🔝 FusionStitch 最多用到</span><input type="range" min="30" max="95" step="5" value="${v.max_use||95}" data-lvk="max_use" style="flex:1;min-width:120px"><b data-lvmu>${v.max_use||95}%</b></div>
+<div class="lvmu" style="margin:-2px 0 6px">最高 95%：至少留 5% 給電腦，畫面、關程式都還按得動，不會整台卡死</div>
 <div class="lvrow"><label><input type="checkbox" data-lvk="on" ${v.on?"checked":""}> 🤝 握手（跟這台電腦上的程式互相分配效能）</label></div>
 <b style="font-size:13px">✅ 這台電腦有誰參與（沒在這台跑的不要勾）</b><table>${rows}</table>
 <div class="lvrow"><span>⚖ FusionStitch : SortCut</span><input type="range" min="1" max="9" step="1" value="${sh}" data-lvk="share" style="flex:1;min-width:120px"><b data-lvsv>${sh*10} : ${100-sh*10}</b></div>
@@ -866,7 +868,8 @@ function lvBody(box){const v=LVV||{};const P=v.peers||[];const W={0:"閒著",1:"
 <p class="lvmu">有工作就全力跑：FusionStitch 和 SortCut 都在忙 → 照分配（沒人用電腦 50/50、你在用 45/45）；只有一個在忙 → 它用 100%（你在用 ${100-(v.reserve||0)}%）；${esc((v.boss||[]).join("、"))} 真的在跑 → 它 ${Math.round(v.boss_cap||80)}%、其他 ${Math.round(v.others_cap||5)}%；它 ${Math.round(v.stall_min||4)} 分鐘沒進度（顯示卡沒在動）→ 不讓了。設定三個程式共用，哪邊改都一樣。規則第 ${v.rules} 版${v.rules_from==="lib"?"（別的程式提供的新版）":""}。${v.err?`<br><span style="color:#ff6b6b">${esc(v.err)}</span>`:""}</p>`;}
 function lvOpen(){let m=$("#lvm");if(m){m.remove();return;}m=document.createElement("div");m.className="lvm";m.id="lvm";m.innerHTML="<div></div>";document.body.appendChild(m);lvBody(m.firstElementChild);
   m.addEventListener("click",async e=>{if(e.target===m||e.target.closest("[data-lvx]")){m.remove();return;}const b=e.target.closest("[data-lvb]");if(b){await act("/api/hs",{boost:+b.dataset.lvb});lvTick();}});
-  m.addEventListener("input",e=>{const t=e.target;if(t.dataset.lvk==="share"){const o=m.querySelector("[data-lvsv]");if(o)o.textContent=`${t.value*10} : ${100-t.value*10}`;}});
+  m.addEventListener("input",e=>{const t=e.target;if(t.dataset.lvk==="share"){const o=m.querySelector("[data-lvsv]");if(o)o.textContent=`${t.value*10} : ${100-t.value*10}`;}
+    if(t.dataset.lvk==="max_use"){const o=m.querySelector("[data-lvmu]");if(o)o.textContent=t.value+"%";}});
   m.addEventListener("change",async e=>{const t=e.target;let body=null;
     if(t.dataset.lvm!=null){const all=[...m.querySelectorAll("[data-lvm]")];body={members:all.filter(x=>x.checked).map(x=>x.dataset.lvm)};}
     else if(t.dataset.lvk){const k=t.dataset.lvk;body={};body[k]=t.type==="checkbox"?t.checked:k==="share"?+t.value*10:k==="reserve_when"?t.value:+t.value;}
@@ -876,6 +879,7 @@ lvTick();setInterval(lvTick,3000);
 /* ================= 工具 ================= */
 const TOOLS=[["轉檔",[["bg","🖥","後台狀態","現在在轉什麼、排隊什麼、中繼 SSD，可以取消"],["queue","☰","轉檔佇列","暫停、繼續、置頂、重試、全部轉完後關機"],["outs","▸","成品","播放、下載、重新轉檔"]]],
  ["顏色",[["cm","🎨","原廠色彩對標","用一支原廠轉好的影片，學 GoPro Fusion Studio 的顏色"]]],
+ ["修復",[["rep","🩹","修復專區","拍攝時壞掉的影片：找出壞的那幾秒剪掉，好的接起來再轉（例如 fail 資料夾）"]]],
  ["電腦與紀錄",[["perf","📊","電腦效能","CPU、顯示卡、NVENC、硬碟、溫度、容量"],["logx","📋","LOG 與問題","自我檢查、最近的錯誤、自動處理紀錄、匯出 LOG"],["chv","🆕","版本與更新","📦 上傳更新包、⏪ 退回版本、這次更新了什麼（新的標 🆕）"]]]];
 function toolName(k){for(const [,L] of TOOLS)for(const x of L)if(x[0]===k)return x[1]+" "+x[2];return "工具";}
 function viewTools(){$("#clk").textContent="";
@@ -885,7 +889,33 @@ function viewTools(){$("#clk").textContent="";
     el.innerHTML=r||w?`🖥 後台：<b>▶ ${r} 個在跑 · ⏳ ${w} 個排隊</b> <span>看詳細 ›</span>`:`🖥 後台：現在沒有背景工作 ✔ <span>看詳細 ›</span>`;}).catch(()=>{});}
 function viewTool(k){$("#clk").textContent="";V().onclick=null;
   V().innerHTML=`<div class="tlh"><button class="back" onclick="location.hash='tools'">‹</button><b>${toolName(k)}</b></div><div class="panel tool1"><div class="sbody" id="sbody"></div></div>`;
-  const sb=$("#sbody");if(k==="cm")return drawCm(sb);if(k==="perf")drawPerf(sb);else if(k==="logx")drawLogx(sb);else if(k==="chv"){sb.innerHTML='<section class="ssec" id="cuBox"><h3>☁ 雲端更新</h3><div class="snote">讀取中…</div></section><section class="ssec"><h3>📦 上傳更新包</h3><div id="updIn"></div></section><div id="chvBox"></div>';cuMount($("#cuBox"));updInit();chvMount($("#chvBox"));}}
+  const sb=$("#sbody");if(k==="cm")return drawCm(sb);if(k==="rep")return drawRep(sb);if(k==="perf")drawPerf(sb);else if(k==="logx")drawLogx(sb);else if(k==="chv"){sb.innerHTML='<section class="ssec" id="cuBox"><h3>☁ 雲端更新</h3><div class="snote">讀取中…</div></section><section class="ssec"><h3>📦 上傳更新包</h3><div id="updIn"></div></section><div id="chvBox"></div>';cuMount($("#cuBox"));updInit();chvMount($("#chvBox"));}}
+/* ================= 🩹 修復專區 ================= */
+const REP={folder:"",sel:new Set(),t:0};
+async function drawRep(sb){clearTimeout(REP.t);if(!sb.isConnected)return;let d;
+  try{d=await post("/api/repair",{folder:REP.folder});}catch(e){sb.innerHTML=offline;REP.t=setTimeout(()=>drawRep(sb),6000);return;}
+  REP.folder=d.folder||REP.folder;const cs=d.clips||[];const ids=new Set(cs.map(c=>c.id));[...REP.sel].forEach(i=>{if(!ids.has(i))REP.sel.delete(i);});
+  const ST={"":"還沒分析",analysing:"分析中…",ok:"✔ 好的",fixable:"🩹 可以修",fixing:"剪接中…",fixed:"✔ 修好了",bad:"✖ 沒有可留的",cant:"✖ 修不了"};
+  const bar=c=>{if(!c.dur)return "";const seg=(a,b,col)=>`<i style="position:absolute;left:${a/c.dur*100}%;width:${Math.max(.4,(b-a)/c.dur*100)}%;top:0;bottom:0;background:${col}"></i>`;
+    return `<div style="position:relative;height:10px;border-radius:5px;background:#203a2a;overflow:hidden;margin:4px 0">${c.good.map(([a,b])=>seg(a,b,"#2f9e5a")).join("")}${c.bad.map(([a,b])=>seg(a,b,"#e5394a")).join("")}</div><small class="snote">綠＝留下、紅＝拿掉（${fd(c.dur)}）</small>`;};
+  const n=REP.sel.size,anyFixed=cs.some(c=>c.state==="fixed");
+  sb.innerHTML=`<h2 class="stt">🩹 修復專區</h2><div class="snote" style="margin:0 2px 10px">拍攝時壞掉的影片（通常在 fail 資料夾）：把前、後鏡頭完整讀一遍，找出壞掉的那幾秒（前後多拿掉 1 秒，幾格壞也整塊拿掉，看起來才順），好的部分不重新壓縮直接剪出來、接成同一支，放在這個資料夾裡的「repaired」。原始檔不會動。後面整段壞掉就只留前面好的；檔案打不開（錄影中沒電／拔卡、索引不見）這裡修不了。修好的沒有陀螺儀資料（防震）。</div>
+<section class="ssec"><div class="si"><b>資料夾</b><div style="word-break:break-all;margin:4px 0">${esc(REP.folder||"尚未選擇")}</div><button class="btn" id="rpPick">📁 選擇資料夾（例：日期資料夾\\fail）</button></div></section>
+${REP.folder?`<section class="ssec"><h3>影片（${cs.length}）</h3>
+${d.busy?`<div class="umsg">${esc(d.cur||"處理中…")}</div><div class="ubar"><i style="width:${Math.round((d.frac||0)*100)}%"></i></div>`:""}${d.msg?`<div class="umsg ubad">${esc(d.msg)}</div>`:""}
+<div class="qkRow" style="margin:8px 0"><button class="pill" data-rs="all">全部勾</button><button class="pill" data-rs="none">全不勾</button></div>
+${cs.length?cs.map(c=>`<label class="si" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-rid="${esc(c.id)}"${REP.sel.has(c.id)?" checked":""} style="width:22px;height:22px;flex:none;margin-top:2px"><span style="flex:1;min-width:0"><b>${esc(c.name)}</b>${c.chapters>1?` <small>${c.chapters} 章</small>`:""}${c.complete?"":` <small style="color:#ff6577">少一個鏡頭</small>`} · <span>${esc(ST[c.state]||c.state)}</span>${c.msg?`<br><small class="snote">${esc(c.msg)}</small>`:""}${bar(c)}</span></label>`).join(""):'<div class="snote">這個資料夾裡沒有 GoPro Fusion 影片</div>'}
+<div class="g2" style="margin-top:10px"><button class="btn" id="rpAn"${n&&!d.busy?"":" disabled"}>🔍 分析勾的 ${n} 支</button><button class="btn" id="rpFix"${n&&!d.busy?"":" disabled"}>🩹 修復勾的 ${n} 支</button></div>
+${d.busy?'<button class="pill" id="rpStop" style="width:100%;margin-top:8px">■ 停止</button>':""}
+${anyFixed?`<button class="btn" id="rpOpen" style="width:100%;margin-top:10px">★ 到快速轉檔打開 repaired（修好的）</button><div class="snote">${esc(d.out_dir)}</div>`:""}</section>`:""}`;
+  sb.onclick=async e=>{const t=e.target;
+    if(t.id==="rpPick"){pickDir("選擇要修復的資料夾",REP.folder,p=>{REP.folder=p;REP.sel.clear();drawRep(sb);});return;}
+    const rs=t.closest("[data-rs]");if(rs){REP.sel.clear();if(rs.dataset.rs==="all")cs.forEach(c=>REP.sel.add(c.id));drawRep(sb);return;}
+    const cb=t.closest("input[data-rid]");if(cb){cb.checked?REP.sel.add(cb.dataset.rid):REP.sel.delete(cb.dataset.rid);drawRep(sb);return;}
+    if(t.id==="rpAn"||t.id==="rpFix"){await act("/api/repair",{action:t.id==="rpAn"?"analyse":"fix",ids:[...REP.sel]});setTimeout(()=>drawRep(sb),800);return;}
+    if(t.id==="rpStop"){await act("/api/repair",{action:"stop"});return;}
+    if(t.id==="rpOpen"){await act("/api/repair",{action:"open",path:d.out_dir});location.hash="quick";return;}};
+  REP.t=setTimeout(()=>{if(sb.isConnected&&location.hash==="#tool/rep")drawRep(sb);},d.busy?1500:6000);}
 /* ================= 🎨 原廠色彩對標 ================= */
 async function drawCm(sb){let st,lib;try{[st,lib]=await Promise.all([J("/api/cm/status"),J("/api/library")]);}catch(e){sb.innerHTML=offline;return;}
   const clips=lib.clips.filter(c=>c.kind==="video"&&c.complete),L=st.last;

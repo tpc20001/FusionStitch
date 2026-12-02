@@ -1332,6 +1332,16 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 b = output_thumb(query.get("name", ""))
                 return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
             return None
+        if path == "/api/repair":                    # 🩹 修復專區
+            import repair
+            a = body.get("action")
+            if a in ("analyse", "fix"):
+                return J(repair.start(a, list(body.get("ids") or [])))
+            if a == "stop":
+                return J(repair.stop())
+            if a == "open":
+                return J(quick_open(str(body.get("path") or "")))
+            return J(repair.listing(str(body.get("folder") or "")))
         if path == "/api/quick/multi":
             return J(quick_multi(body.get("dirs") or [], bool(body.get("force"))))
         if path == "/api/quick/multi/queue":

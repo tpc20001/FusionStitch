@@ -132,6 +132,9 @@ def _compute():
         d = {"mode": "alone", "why": f"握手出錯：{e}", "cpu_cap": None, "no_new_heavy": False}
     if core.cfg("hs_on") is False:
         d = {**d, "mode": "alone", "cpu_cap": None, "nvenc_cap": None, "no_new_heavy": False, "why": "握手關著"}
+    mu = max_use()                                     # 🔝 最多用到幾 %（使用者的拉桿，最高 95：留 5% 讓電腦不會卡死）
+    if mu < 100 and (d.get("cpu_cap") is None or float(d["cpu_cap"]) > mu):
+        d = {**d, "cpu_cap": float(mu), "why": (d.get("why") or "") + f"（上限 {mu}%）"}
     old = _g["d"].get("mode")
     _g.update(d=d, t=now)
     try:
@@ -142,6 +145,14 @@ def _compute():
         pass
     if old is not None and old != d.get("mode"):
         core.log(f"handshake: {old} → {d.get('mode')}：{d.get('why', '')}")
+
+
+def max_use() -> int:
+    try:
+        v = int(core.cfg("max_use") or 95)
+    except (TypeError, ValueError):
+        v = 95
+    return max(30, min(95, v))
 
 
 def _worker_loop(gen):
@@ -233,7 +244,7 @@ def status() -> dict:
             "user_active": d.get("user_active"), "budget": d.get("budget"), "level": round(_g["lv"], 2),
             "rules": d.get("rules"), "rules_own": HS.RULES, "rules_from": d.get("rules_from"), "err": err,
             "policy_by": P.get("by", ""), "no_new": bool(d.get("no_new_heavy")),
-            "lv": d.get("level", 10), "cap": d.get("cpu_cap"), "apps": list(getattr(HS, "APPS", ["FusionStitch", "SortCut"])),
+            "lv": d.get("level", 10), "cap": d.get("cpu_cap"), "max_use": max_use(), "apps": list(getattr(HS, "APPS", ["FusionStitch", "SortCut"])),
             "members": P.get("members"), "boss": P.get("boss"), "boss_cap": P.get("boss_cap"), "others_cap": P.get("others_cap"),
             "reserve_when": P.get("reserve_when", "active"), "stalled": d.get("stalled") or [],
             "stall_min": P.get("stall_min", 4), "gpu": _gpu()}
@@ -258,6 +269,10 @@ def act(body: dict) -> dict:
         h = float(body["boost"])
         core.set_cfg("hs_boost_until", time.time() + h * 3600 if h > 0 else 0)
         msg.append(f"⏩ 這邊先跑 {h:g} 小時" if h > 0 else "取消「這邊先跑」")
+    if body.get("max_use") is not None:
+        v = max(30, min(95, int(float(body["max_use"]))))
+        core.set_cfg("max_use", v)
+        msg.append(f"🔝 FusionStitch 最多用到 {v}%")
     pol = {}
     if body.get("share") is not None:
         s = max(10, min(90, float(body["share"])))
