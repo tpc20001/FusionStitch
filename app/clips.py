@@ -22,7 +22,7 @@ def _walk(root: Path):
     for dirpath, dirnames, filenames in os.walk(root):
         if len(Path(dirpath).parts) - root_depth >= MAX_DEPTH:
             dirnames[:] = []
-        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() != "stitched"]
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in ("stitched", "fail")]
         for f in filenames:
             yield Path(dirpath) / f
 
@@ -39,7 +39,7 @@ def has_clips(folder: str, limit: int = 3000) -> bool:
                     return False
                 if e.is_file() and (VIDEO_RE.match(e.name) or PHOTO_RE.match(e.name)):
                     return True
-                if e.is_dir() and not e.name.startswith((".", "$")) and e.name.lower() != "stitched":
+                if e.is_dir() and not e.name.startswith((".", "$")) and e.name.lower() not in ("stitched", "fail"):
                     subs.append(e.path)
         for sp in subs[:50]:
             try:

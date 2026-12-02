@@ -311,6 +311,35 @@ function qkBig(src){let o=document.getElementById("qkBigO");if(!o){o=document.cr
   o.style.cssText="position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px";
   o.innerHTML='<img style="max-width:100%;max-height:85vh;border-radius:10px"><div style="color:#aab4c2;margin-top:10px;font-size:14px">左：前鏡頭　右：後鏡頭（第 5 秒）・點任何地方關閉</div>';
   o.onclick=()=>o.remove();document.body.appendChild(o);}o.querySelector("img").src=src;}
+/* 📂 勾選資料夾 → 列出裡面的影片（可以只轉沒轉過的、移到 fail） */
+const MS={sel:new Set(),touched:new Set(),gen:0,d:null,timer:0,busy:false};
+function mImg(c){return `<span class="qkTw"><img class="qkTh" loading="lazy" alt="" src="/api/mpair?mid=${encodeURIComponent(c.mid)}" onload="this.style.opacity=1;this.parentNode.classList.add('ok')" onerror="qkImgErr(this)"></span>`;}
+const mFresh=c=>c.complete&&!c.done&&!c.status;
+async function multiTick(force){const box=document.getElementById("qkMulti");clearTimeout(MS.timer);
+  if(!box)return;if(!QDSEL.size){box.style.display="none";box.innerHTML="";MS.d=null;return;}
+  const g=MS.gen;let d;try{d=await post("/api/quick/multi",{dirs:[...QDSEL],force:!!force});}catch(e){MS.timer=setTimeout(()=>multiTick(false),5000);return;}
+  if(g!==MS.gen||!box.isConnected)return;MS.d=d;
+  d.groups.forEach(gr=>{if(!gr.clips||MS.touched.has(gr.folder))return;gr.clips.forEach(c=>{if(mFresh(c))MS.sel.add(c.mid);});});
+  multiRender();MS.timer=setTimeout(()=>{if(location.hash&&location.hash!=="#quick")return;multiTick(false);},d.loading?2500:6000);}
+function multiRender(){const box=document.getElementById("qkMulti"),d=MS.d;if(!box||!d)return;box.style.display="";
+  const all=d.groups.flatMap(g=>g.clips||[]),ids=new Set(all.map(c=>c.mid));[...MS.sel].forEach(m=>{if(!ids.has(m))MS.sel.delete(m);});
+  const n=MS.sel.size,nf=all.filter(mFresh).length,nd=all.filter(c=>c.done||c.status==="已轉檔").length;
+  const st=c=>c.status?(c.status==="失敗"?`<span style="color:#ff6577">✖ 失敗</span>${c.err?` <span title="${esc(c.err)}">ⓘ</span>`:""}`:esc(c.status)):(c.done?`<span style="color:#45d483" title="${esc((c.done.how||"")+"："+(c.done.path||""))}">✓ 已轉過${c.done.pc?`（${esc(c.done.pc)}）`:""}</span>`:(c.complete?"未轉檔":"不完整"));
+  const keep=document.activeElement&&box.contains(document.activeElement);
+  box.innerHTML=`<div class="qkH">📂 勾選的 ${d.groups.length} 個資料夾裡的影片${d.loading?`<small style="font-weight:400;color:var(--sub);margin-left:6px">讀取中… ${esc(d.msg||"")}</small>`:""}</div>
+<div class="qkTip info">共 ${all.length} 支 · ✓ 已轉過 ${nd} · 還沒轉 ${nf}${all.length-nd-nf>0?` · 其他 ${all.length-nd-nf}（佇列中／失敗／不完整）`:""}</div>
+<div class="qkRow" style="margin:8px 0"><button data-mq="fresh">只勾還沒轉的</button><button data-mq="all">全部勾</button><button data-mq="none">全不勾</button></div>
+${d.groups.map(gr=>{const cs=gr.clips;return `<div class="qkCatH" style="color:#7cc4ff;display:flex;gap:8px;align-items:center">📁 ${esc(gr.name)}${cs?` <small style="color:var(--sub);font-weight:400">${cs.length} 支 · ✓ ${cs.filter(c=>c.done||c.status==="已轉檔").length} · 沒轉 ${cs.filter(mFresh).length}</small>`:` <small style="color:var(--sub);font-weight:400">讀取中…</small>`}</div>`+
+  (cs?cs.map(c=>`<label class="qkCl"><input type="checkbox" data-mid="${esc(c.mid)}"${MS.sel.has(c.mid)?" checked":""}>${c.complete?mImg(c):""}<span class="qkI"><span class="qkDt">${c.time?`${esc(c.time.slice(0,10).replace(/-/g,"/"))} <b>${esc(c.time.slice(11,16))}</b>`:`<b>${esc(c.name)}</b>`}</span><small>⏱ ${fd(c.duration)} · ${fmtB(c.size)}</small><small class="qkS">${st(c)} · ${esc(c.name)}</small></span></label>`).join(""):"")}).join("")}
+<button class="qkGo" id="mGo" style="position:static"${n?"":" disabled"}>開始轉檔（勾的 ${n} 支）</button>
+<button id="mFail" style="display:block;width:100%;margin-top:8px;background:var(--btn);border:1px solid #6a4a1a;color:#ffb347;border-radius:12px;padding:11px;font:inherit;font-weight:800"${n?"":" disabled"}>📦 勾的 ${n} 支移到 fail（前後鏡頭、聲音等全部一起搬）</button>`;
+  box.onclick=async e=>{const t=e.target;const q=t.closest("[data-mq]");
+    if(q){const k=q.dataset.mq;d.groups.forEach(g=>MS.touched.add(g.folder));MS.sel.clear();if(k!=="none")all.forEach(c=>{if(k==="all"||mFresh(c))MS.sel.add(c.mid);});multiRender();return;}
+    const cb=t.closest("input[data-mid]");if(cb){const c=all.find(x=>x.mid===cb.dataset.mid);if(c){const gr=d.groups.find(g=>(g.clips||[]).includes(c));if(gr)MS.touched.add(gr.folder);}cb.checked?MS.sel.add(cb.dataset.mid):MS.sel.delete(cb.dataset.mid);multiRender();return;}
+    if(t.id==="mGo"){const ps=document.getElementById("qkPre");t.disabled=true;t.textContent="加入中…";await act("/api/quick/multi/queue",{mids:[...MS.sel],preset:ps?ps.value:null});MS.sel.clear();d.groups.forEach(g=>MS.touched.add(g.folder));multiTick(true);return;}
+    if(t.id==="mFail"){const cs=all.filter(c=>MS.sel.has(c.mid));if(!confirm(`把這 ${cs.length} 支的所有原始檔（前後鏡頭、聲音…）搬到各自資料夾裡的「fail」？\n只搬不刪，之後可以整包拿去處理。\n\n`+cs.slice(0,12).map(c=>c.name).join("、")+(cs.length>12?" …":"")))return;
+      t.disabled=true;t.textContent="搬移中…";await act("/api/quick/multi/fail",{mids:[...MS.sel]});MS.sel.clear();multiTick(true);return;}};
+  if(keep){}}
 async function viewQuick(){$("#clk").textContent="";const host=V();if(!S.qk)host.innerHTML='<div class="empty">讀取中…</div>';
   let d;try{d=await J("/api/quick");}catch(e){if(!S.qk)host.innerHTML=offline;later(viewQuick,6000);return;}
   if(location.hash&&location.hash!=="#quick")return;
@@ -351,13 +380,13 @@ async function viewQuick(){$("#clk").textContent="";const host=V();if(!S.qk)host
 .qkH{display:flex;align-items:center;gap:8px;font-size:15.5px}
 @media(min-width:1000px){.qk{max-width:1180px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:0 14px;align-items:start}
  .qk>.qkL{grid-column:1;grid-row:2/span 6;position:sticky;top:8px}.qk>.qkC:not(.qkL){grid-column:2}}</style>
-<div class="qk"><div id="qkJobs" style="grid-column:1/-1">${jobs}</div>
+<div class="qk"><div id="qkJobs" style="grid-column:1/-1">${jobs}</div><div id="qkMulti" class="qkC" style="display:none"></div>
 <div class="qkC qkL"><div class="qkH">① 素材資料夾（電腦上的）</div><div class="qkPath">${esc(d.folder||"尚未選擇")}</div>
 <div class="qkRow">${d.parent!=null&&d.folder?`<button data-up="${esc(d.parent)}">⬆ 上一層</button>`:""}<button id="qkPick">選擇其他資料夾…</button>
 ${d.recent.length?`<select id="qkRec"><option value="">最近用過…</option>${d.recent.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join("")}</select>`:""}</div>
 ${d.dirs.length?`<div style="margin-top:8px">${d.dirs.map(x=>`<div class="qkD" data-go="${esc(x)}" style="display:flex;align-items:center;gap:10px"><input type="checkbox" data-dsel="${esc(x)}" ${QDSEL.has(x)?"checked":""} style="width:20px;height:20px;flex:none">📁 ${nm(x)}</div>`).join("")}</div>
-<div class="qkTip info" style="margin-top:8px">勾選多個資料夾 → 一次全部加入佇列（每個資料夾自己一批，用下面 ③ 的成品位置和格式；轉過的會略過）</div>
-<button class="pill" id="qkDGo" style="width:100%;margin-top:6px" ${QDSEL.size?"":"disabled"}>📂 勾選的 <b id="qkDN">${QDSEL.size}</b> 個資料夾全部加入佇列</button>`:""}</div>
+<div class="qkTip info" style="margin-top:8px">勾選資料夾 → 右邊（或下面）會列出裡面每一支影片：可以只轉還沒轉的、或把轉不了的移到 fail。也可以直接按下面一次全部加入（轉過的會略過）</div>
+<button class="pill" id="qkDGo" style="width:100%;margin-top:6px" ${QDSEL.size?"":"disabled"}>📂 勾選的 <b id="qkDN">${QDSEL.size}</b> 個資料夾：沒轉過的全部加入佇列</button>`:""}</div>
 <div class="qkC"><div class="qkH" style="display:flex;align-items:center;gap:8px">② 影片（${good.length}${QHIDE&&nDone?`，藏了 ${nDone} 支已轉過`:""}）${nDone?`<label style="margin-left:auto;font-weight:400;font-size:13px;color:var(--sub);display:flex;gap:6px;align-items:center"><input type="checkbox" id="qkHide" ${QHIDE?"checked":""}>只看沒轉過的</label>`:""}</div>${good.length?good.map(c=>`<label class="qkCl"><input type="checkbox" data-id="${esc(c.id)}"${QSEL.ids.has(c.id)?" checked":""}${c.complete?"":" disabled"}>${qkImg(c)}<span class="qkI"><span class="qkDt">${c.time?`${esc(c.time.slice(0,10).replace(/-/g,"/"))} <b>${esc(c.time.slice(11,16))}</b>`:`<b>${esc(c.name)}</b>`}</span><small>⏱ ${fd(c.duration)} · ${fmtB(c.size)}${c.est?` → <b class="qkE">約 ${fmtB(c.est)}</b>`:""}</small><small class="qkS">${c.done&&!c.status?`<span style="color:#45d483" title="${esc(c.done.how+"："+c.done.path)}">✓ 已轉過</span>`:esc(st(c))} · ${esc(c.name)}</small></span><button class="qkMv" data-pm="${esc(c.id)}" title="移到問題檔案（先不轉）">⚠</button></label>`).join(""):'<div class="qkTip info">這裡沒有 GoPro Fusion 影片，請選放素材的資料夾</div>'}</div>
 ${probs.length?`<div class="qkC qkPb"><div class="qkH" style="color:#ffb347">⚠ 問題檔案（${probs.length}）</div><div class="qkTip info">這些先不轉。原始檔案沒有被移動，只是集中在這裡，之後再分析。</div>${qkCats(probs).map(([lab,cs])=>`<div class="qkCatH">${esc(lab)}（${cs.length}）</div>`+cs.map(c=>`<div class="qkCl"><span class="qkWarn">⚠</span><b>${esc(c.name)}</b>${c.pair==="ok"?qkImg(c):""}<small>${esc(c.problem.detail||"")}<br>${esc(c.time||"")} · ${fd(c.duration)} · ${fmtB(c.size)}</small><span class="qkPbB"><button data-pc="${esc(c.id)}">重新讀取</button><button data-pr="${esc(c.id)}">移回清單</button></span></div>`).join("")).join("")}</div>`:""}
 <div class="qkC"><div class="qkH">③ 轉好的影片放在</div>
@@ -368,9 +397,9 @@ ${probs.length?`<div class="qkC qkPb"><div class="qkH" style="color:#ffb347">⚠
 <div id="qkEst">${qkEst(d)}</div><button class="qkGo" id="qkGo"${sel?"":" disabled"}>開始轉檔${sel?`（${sel} 個）`:""}</button></div></div>`;
   const open=async p=>{await act("/api/quick/open",{path:p});S.qk=null;S.qkSig="";QSEL=null;setTimeout(viewQuick,700);};
   host.onclick=async e=>{const t=e.target;
-    const ds=t.closest("[data-dsel]");if(ds){if(ds.checked)QDSEL.add(ds.dataset.dsel);else QDSEL.delete(ds.dataset.dsel);const n=document.getElementById("qkDN");if(n)n.textContent=QDSEL.size;const b=document.getElementById("qkDGo");if(b)b.disabled=!QDSEL.size;return;}
+    const ds=t.closest("[data-dsel]");if(ds){if(ds.checked)QDSEL.add(ds.dataset.dsel);else QDSEL.delete(ds.dataset.dsel);const n=document.getElementById("qkDN");if(n)n.textContent=QDSEL.size;const b=document.getElementById("qkDGo");if(b)b.disabled=!QDSEL.size;MS.gen++;multiTick(true);return;}
     if(t.closest("#qkDGo")){const b=t.closest("#qkDGo");b.disabled=true;b.textContent="加入中…（資料夾多會比較久）";const ps=document.getElementById("qkPre");
-      const j=await act("/api/queue_folders",{dirs:[...QDSEL],preset:ps?ps.value:null});QDSEL.clear();
+      const j=await act("/api/queue_folders",{dirs:[...QDSEL],preset:ps?ps.value:null});QDSEL.clear();MS.gen++;multiTick(true);
       if(j&&j.detail)toast(j.detail.map(x=>`${nm(x.folder)}：+${x.add}${x.skip?`（略過 ${x.skip}）`:""}`).join("、"));S.qkSig=null;viewQuick();return;}
     const g=t.closest("[data-go]");if(g){open(g.dataset.go);return;}const u=t.closest("[data-up]");if(u){open(u.dataset.up);return;}
     if(t.id==="qkPick"){pickDir("選擇素材資料夾",d.folder,p=>open(p));return;}
@@ -380,6 +409,7 @@ ${probs.length?`<div class="qkC qkPb"><div class="qkH" style="color:#ffb347">⚠
       await act("/api/problem",{id,action:a});QSEL.ids.delete(id);S.qkSig="";setTimeout(viewQuick,a==="recheck"?2500:300);return;}
     if(t.id==="qkGo"){const ids=[...QSEL.ids].filter(i=>good.some(c=>c.id===i));await act("/api/library/queue",{ids,preset:$("#qkPre").value});QSEL.touched=true;QSEL.ids.clear();setTimeout(viewQuick,800);return;}
     if(t.matches("input[type=checkbox][data-id]")){QSEL.touched=true;t.checked?QSEL.ids.add(t.dataset.id):QSEL.ids.delete(t.dataset.id);const n=good.filter(c=>QSEL.ids.has(c.id)).length;const b=$("#qkGo");b.disabled=!n;b.textContent="開始轉檔"+(n?`（${n} 個）`:"");const es=$("#qkEst");if(es)es.innerHTML=qkEst(d);}};
+  multiTick(false);
   host.onchange=async e=>{const t=e.target;if(t.id==="qkRec"&&t.value){open(t.value);}
     if(t.id==="qkMode"){if(t.value==="custom"&&!d.out_fixed){pickDir("選擇成品資料夾","",async p=>{await act("/api/quick/out",{mode:"custom",path:p});viewQuick();});}else{await act("/api/quick/out",{mode:t.value,path:d.out_fixed});viewQuick();}}};
   later(viewQuick,3000);}
@@ -449,10 +479,12 @@ document.addEventListener("input",e=>{if(e.target&&e.target.id==="pcR"){const v=
 document.addEventListener("change",async e=>{if(e.target&&e.target.id==="pcR"){await act("/api/pace",{pct:+e.target.value});viewQueue();}});
 function dfH(f){if(!f)return "";const W=Object.entries(f.wait||{});
   return `<div class="pcbox"><div class="pchd"><b>✅ 原檔資料夾轉完自動改名</b><label style="display:flex;gap:6px;align-items:center;margin-left:auto"><input type="checkbox" id="dfOn" ${f.on?"checked":""}>開</label></div>
-<div class="snote">日期資料夾裡的影片全部轉好（沒有失敗）→ 自動改成「20261121-FS DONE」。只改最外層的日期資料夾；100GBACK／100GFRNT 和影片檔名都不動，不刪任何檔案。</div>
+<div class="snote">日期資料夾裡的影片全部轉好 → 自動改成「20261121-FS DONE」。只改最外層的日期資料夾；100GBACK／100GFRNT 和影片檔名都不動，不刪任何檔案。別台電腦轉好的也算（素材資料夾裡的共用紀錄）。</div>
+<label class="snote" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dfFail" ${f.fail_on?"checked":""}>轉檔失敗的不要卡住：改名前把失敗那幾支（前後鏡頭、聲音全部）搬到資料夾裡的 fail，其他照樣改名</label>
 ${(f.last||[]).length?`<div class="snote" style="color:#45d483">已改：${f.last.slice(0,5).map(x=>esc(x.new.split(/[\\/]/).pop())).join("、")}</div>`:""}
 ${W.length?`<div class="snote" style="color:#ff9f43">${W.slice(0,5).map(([k,v])=>esc(k.split(/[\\/]/).pop())+"："+esc(v)).join("<br>")}</div>`:""}</div>`;}
-document.addEventListener("change",async e=>{if(e.target&&e.target.id==="dfOn"){await act("/api/donefolder",{on:e.target.checked});viewQueue();}});
+document.addEventListener("change",async e=>{if(e.target&&e.target.id==="dfOn"){await act("/api/donefolder",{on:e.target.checked});viewQueue();}
+  if(e.target&&e.target.id==="dfFail"){await act("/api/donefolder",{fail:e.target.checked});viewQueue();}});
 function hsH(h){if(!h)return "";const M={alone:"照常跑",lead:"這邊先跑",yield:"讓別人先",split:"照分配"};
   return `<div class="pcbox" data-lvopen="1" style="cursor:pointer"><div class="pchd"><b>🤝 握手 · Lv ${h.lv}</b><span class="snote" style="margin-left:auto">${h.on?esc(M[h.mode]||h.mode||""):"關著"} · 點這裡調整 ›</span></div><div class="snote">${esc(h.why||"")}</div></div>`;}
 document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("[data-lvopen]"))lvOpen();});

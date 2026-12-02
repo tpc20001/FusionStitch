@@ -191,6 +191,164 @@ def queue_folders(dirs: list, preset: str | None) -> dict:
             "detail": [{"folder": f, "add": a, "skip": k} for f, (a, k) in res.items()]}
 
 
+# ---------------------------------------------------------------- 📂 勾選資料夾：列出裡面的影片
+_MS = {"key": None, "t": 0.0, "busy": False, "msg": "", "groups": [], "clips": {}, "gen": 0}
+
+
+def _mmeta(c: dict) -> dict:
+    import media
+    out = {}
+    try:
+        tl = media.timeline(c["front"])
+        info = media.probe(c["front"][0])
+        out.update(duration=tl.duration, fps=tl.fps, created=info.get("creation_time"),
+                   size=sum(media.probe(p).get("size", 0) for p in c["front"] + c["back"]))
+    except Exception:
+        pass
+    return out
+
+
+def _mid(f: str, cid: str) -> str:
+    import zlib
+    return f"{zlib.crc32(os.path.normcase(f).encode('utf-8')):08x}:{cid}"
+
+
+def _multi_build(dirs: list, gen: int):
+    import clips as clips_mod
+    import donemark
+    import framepair
+    import history
+    import naming
+    try:
+        q = _queue()
+        jm = {}
+        rank = {"running": 5, "queued": 4, "paused": 3, "error": 2, "done": 1}
+        for j in (q.jobs if q else []):
+            fs = j.clip.get("front") or []
+            if fs and j.status in rank:
+                k = os.path.normcase(fs[0])
+                if k not in jm or rank[j.status] > rank[jm[k].status]:
+                    jm[k] = j
+        groups, cmap = [], {}
+        for i, f in enumerate(dirs):
+            if _MS["gen"] != gen:
+                return
+            try:
+                cs = sorted((c for c in clips_mod.scan(f) if c.get("kind") == "video"), key=lambda c: c.get("num", ""))
+            except Exception:
+                cs = []
+            try:
+                dfs = donemark.folders_for(str(naming.output_folder(f)))
+            except Exception:
+                dfs = []
+            rows = []
+            for n, c in enumerate(cs):
+                _MS["msg"] = f"{os.path.basename(f)}（{i + 1}/{len(dirs)}）：{n + 1}/{len(cs)}"
+                meta = _mmeta(c) if c.get("complete") else {}
+                cc = dict(c, duration=meta.get("duration"))
+                mid = _mid(f, c["id"])
+                cmap[mid] = (f, c, meta)
+                try:
+                    framepair.request(cc)
+                    pair = framepair.state(cc)
+                except Exception:
+                    pair = ""
+                src = history.source_bytes(c)
+                try:
+                    done = donemark.find(c, meta, src, dfs)
+                except Exception:
+                    done = None
+                j = jm.get(os.path.normcase((c.get("front") or [""])[0]))
+                st = {"running": "轉檔中", "queued": "佇列中", "paused": "已暫停", "error": "失敗",
+                      "done": "已轉檔"}.get(j.status, "") if j else ""
+                rows.append({"mid": mid, "id": c["id"], "name": c["name"], "num": c.get("num", ""),
+                             "complete": bool(c.get("complete")), "time": _fmt_time(meta),
+                             "duration": meta.get("duration") or 0, "size": meta.get("size") or 0,
+                             "done": done, "status": st, "pair": pair,
+                             "err": (j.message[:120] if j is not None and j.status == "error" else "")})
+            groups.append({"folder": f, "name": os.path.basename(f.rstrip("\\/")) or f, "clips": rows})
+            if _MS["gen"] == gen:
+                _MS["clips"].update(cmap)
+                _MS["groups"] = groups + [{"folder": d, "name": os.path.basename(d.rstrip("\\/")) or d, "clips": None}
+                                          for d in dirs[i + 1:]]
+        if _MS["gen"] == gen:
+            _MS.update(groups=groups, clips=cmap, t=time.time())
+    except Exception as e:
+        core.log(f"quick multi: {e}")
+    finally:
+        if _MS["gen"] == gen:
+            _MS["busy"] = False
+            _MS["msg"] = ""
+
+
+def quick_multi(dirs: list, force: bool = False) -> dict:
+    dirs = [d for d in (dirs or []) if d and os.path.isdir(d)][:40]
+    k = tuple(dirs)
+    if k != _MS["key"]:
+        _MS["gen"] += 1
+        _MS.update(key=k, groups=[{"folder": d, "name": os.path.basename(d.rstrip("\\/")) or d, "clips": None} for d in dirs],
+                   clips={}, busy=False, t=0.0)
+    if dirs and not _MS["busy"] and (force or time.time() - _MS["t"] > 8):
+        _MS["busy"] = True
+        threading.Thread(target=_multi_build, args=(dirs, _MS["gen"]), daemon=True, name="quick-multi").start()
+    return {"groups": _MS["groups"], "loading": _MS["busy"], "msg": _MS["msg"]}
+
+
+def multi_pair(mid: str) -> bytes | None:
+    import framepair
+    hit = _MS["clips"].get(mid)
+    if not hit:
+        return None
+    _f, c, meta = hit
+    p = framepair.wait(dict(c, duration=meta.get("duration")), 6.0)
+    if p:
+        with open(p, "rb") as f:
+            return f.read()
+    return None
+
+
+def multi_queue(mids: list, preset: str | None) -> dict:
+    items = [_MS["clips"][m] for m in mids if m in _MS["clips"]]
+    if not items:
+        return {"ok": False, "message": "沒有勾選影片"}
+    import media
+    for _f, c, _m in items:                             # (網頁執行緒先讀好資訊，畫面那邊很快)
+        try:
+            media.timeline(c["front"])
+        except Exception:
+            pass
+
+    def go():
+        w = _win()
+        n = 0
+        for f, c, _m in items:
+            try:
+                if w.queue_clip(c["id"], preset or None, folder=f, clip=c):
+                    n += 1
+            except Exception as e:
+                core.log(f"multi queue {c.get('id')}: {e}")
+        try:
+            w.library.refresh_status()
+        except Exception:
+            pass
+        return n
+    n = ui(go) or 0
+    _MS["t"] = 0.0
+    return {"ok": bool(n), "message": f"已加入 {n} 個轉檔工作" + (f"（{len(items) - n} 個沒加：已在佇列或不完整）" if n < len(items) else "")}
+
+
+def multi_fail(mids: list) -> dict:
+    items = [_MS["clips"][m] for m in mids if m in _MS["clips"]]
+    if not items:
+        return {"ok": False, "message": "沒有勾選影片"}
+    import failmove
+    r = failmove.move([c for _f, c, _m in items], "手動移到 fail")
+    for m in mids:
+        _MS["clips"].pop(m, None)
+    _MS["t"] = 0.0
+    return r
+
+
 def queue_new(preset: str | None) -> dict:
     lib = library()
     ids = [c["id"] for c in lib["clips"] if c["status"] == "" and c["complete"]]
@@ -1124,6 +1282,9 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 return J(changelog())
             if path == "/api/settings":
                 return J(settings())
+            if path == "/api/mpair":
+                b = multi_pair(query.get("mid", [""])[0] if isinstance(query.get("mid"), list) else query.get("mid", ""))
+                return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
             if path == "/api/clippair":
                 b = clip_pair(query.get("id", ""))
                 return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
@@ -1171,6 +1332,12 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 b = output_thumb(query.get("name", ""))
                 return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
             return None
+        if path == "/api/quick/multi":
+            return J(quick_multi(body.get("dirs") or [], bool(body.get("force"))))
+        if path == "/api/quick/multi/queue":
+            return J(multi_queue(body.get("mids") or [], body.get("preset")))
+        if path == "/api/quick/multi/fail":
+            return J(multi_fail(body.get("mids") or []))
         if path == "/api/quick/open":
             return J(quick_open(str(body.get("path") or "")))
         if path == "/api/quick/out":
@@ -1203,6 +1370,9 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
             import donefolder
             return J(donefolder.rename_batch(str(body.get("folder") or ""), bool(body.get("dry", True)), bool(body.get("force"))))
         if path == "/api/donefolder":
+            if "fail" in body:
+                core.set_cfg("src_fail_move", bool(body.get("fail")))
+                return J({"ok": True, "message": "失敗的搬到 fail、資料夾照樣改名：" + ("開" if body.get("fail") else "關")})
             core.set_cfg("src_done_rename", bool(body.get("on")))
             return J({"ok": True, "message": "原檔資料夾轉完自動改名：" + ("開" if body.get("on") else "關")})
         if path == "/api/hs":

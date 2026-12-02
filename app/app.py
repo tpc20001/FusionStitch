@@ -2501,6 +2501,10 @@ class QueuePage(QWidget):
         self.df_on.setChecked(cfg("src_done_rename") is not False)
         self.df_on.toggled.connect(lambda v: set_cfg("src_done_rename", bool(v)))
         l.addWidget(self.df_on)
+        self.df_fail = QCheckBox("📦 轉檔失敗的不要卡住：改名前把失敗那幾支（前後鏡頭、聲音全部）搬到資料夾裡的 fail，其他照樣改名")
+        self.df_fail.setChecked(cfg("src_fail_move") is not False)
+        self.df_fail.toggled.connect(lambda v: set_cfg("src_fail_move", bool(v)))
+        l.addWidget(self.df_fail)
         outer.addWidget(self.qset); l = outer
         self.set_btn.setChecked(bool(cfg("q_set_open")))
         self.qset.setVisible(self.set_btn.isChecked())
@@ -3784,6 +3788,11 @@ class MainWindow(QMainWindow):
         elif cfg("last_folder") and os.path.isdir(cfg("last_folder")) and __import__("clips").has_clips(cfg("last_folder")):
             QTimer.singleShot(100, lambda: self.library.scan(cfg("last_folder")))
         QTimer.singleShot(700, self._hold_prompt)
+        try:
+            import srcrec               # 🤝 共用轉檔紀錄：把這台知道轉過的補寫進素材資料夾
+            srcrec.startup(job_queue())
+        except Exception as e:
+            core.log(f"srcrec: {e}")
         try:
             import freezewatch          # 🧊 畫面卡住時記下卡在哪（LOG\\freeze_log.txt）
             freezewatch.start()

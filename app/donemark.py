@@ -55,21 +55,37 @@ def _prefix(c: dict, meta: dict) -> str | None:
 
 
 def find(c: dict, meta: dict, src_bytes, folders: list[str]) -> dict | None:
-    """{'path', 'how'} if this clip was converted before, else None."""
+    """{'path', 'how'} if this clip was converted before, else None.
+    0. 素材資料夾裡的共用紀錄（別台電腦轉的也看得到）；1、2 這台自己知道的 → 順手補寫進共用紀錄."""
+    try:
+        import srcrec
+        e = srcrec.find(c)
+        if e:
+            return {"path": e.get("out", ""), "how": f"共用紀錄（{e.get('pc', '')} 轉的）", "pc": e.get("pc", "")}
+    except Exception:
+        srcrec = None
     num = str(c.get("num") or "")
+    hit = None
     if num and src_bytes:
         for out in _hist().get((num, int(src_bytes)), []):
             if os.path.exists(out):
-                return {"path": out, "how": "轉檔紀錄"}
-    pre = _prefix(c, meta)
+                hit = {"path": out, "how": "轉檔紀錄"}
+                break
+    pre = _prefix(c, meta) if not hit else None
     if pre:
         for f in folders:
-            if not f:
+            if not f or hit:
                 continue
             for n in _names(f):
                 if n.startswith(pre):
-                    return {"path": os.path.join(f, n), "how": "成品資料夾"}
-    return None
+                    hit = {"path": os.path.join(f, n), "how": "成品資料夾"}
+                    break
+    if hit and srcrec is not None:
+        try:
+            srcrec.learn(c, hit["path"], hit["how"])
+        except Exception:
+            pass
+    return hit
 
 
 def folders_for(out_dir: str) -> list[str]:

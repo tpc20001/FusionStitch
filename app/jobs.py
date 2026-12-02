@@ -1785,6 +1785,11 @@ def run_video(job: Job):
                      "fin": round(time.time() - job.t_fin0, 1) if getattr(job, "t_fin0", None) else None})
     except Exception as e:
         core.log(f"history record failed: {e}", "job_log.txt")
+    try:                                                   # 🤝 共用轉檔紀錄（素材資料夾裡，別台電腦也看得到）
+        import srcrec
+        srcrec.mark(src_clip, out)
+    except Exception as e:
+        core.log(f"srcrec: {e}", "job_log.txt")
     sa = "，" + (audio_desc if audio_file else ("⚠ 無聲音" if speed == 1.0 and opts.get("audio", True) else "無聲音"))
     sp = "" if speed == 1.0 else (f"，{speed:g}x 縮時" if speed > 1 else f"，{speed:g}x 慢動作")
     job.message = f"完成：{info['duration']:.1f} 秒{sp}，{ow}×{oh}{sa}，{where}，{core.fmt_bytes(out_size_)}，用時 {core.fmt_dur(el)}{moving}{spare_note}"

@@ -7,6 +7,9 @@
      → 才改名。有任何一支失敗就不改。
   4. 資料夾正在被用（Windows 改不了名）→ 先跳過，之後再試。
   5. 設定 src_done_rename（預設開）。
+  6. 轉檔失敗的（自動重試也失敗）不再卡住整個資料夾：設定 src_fail_move（預設開）→ 改名前把失敗那幾支的
+     所有原始檔搬到資料夾裡的 fail（見 failmove.py），其他都轉好了就照樣改名。
+  7. 別台電腦轉好的也算（素材資料夾裡的共用紀錄 srcrec）。
 背景每 60 秒檢查一次（跟著握手的背景迴圈；熱更新不斷）。
 """
 from __future__ import annotations
@@ -25,6 +28,10 @@ _S = {"t": 0.0, "busy": False, "last": [], "wait": {}}
 
 def on() -> bool:
     return core.cfg("src_done_rename") is not False
+
+
+def fail_on() -> bool:
+    return core.cfg("src_fail_move") is not False
 
 
 def top_of(folder: str) -> str:
@@ -87,6 +94,8 @@ def check(top: str, js: list) -> tuple[bool, str]:
     """(可以改, 原因)；每一支沒過的原因放在 _S['detail'][top]."""
     det = []
     _S.setdefault("detail", {})[top] = det
+    fails = []
+    _S.setdefault("fails", {})[top] = fails
     if not os.path.isdir(top):
         return False, "資料夾不見了"
     if os.path.basename(top).endswith(SUFFIX):
@@ -117,14 +126,22 @@ def check(top: str, js: list) -> tuple[bool, str]:
     if not cs:
         return False, "裡面沒有完整的影片"
     hist = donemark._hist()
+    import srcrec
     bad = 0
     for c in cs:
         nm = f"GP{c.get('num', '')}（{os.path.basename((c.get('front') or [''])[0])}）"
         j = byk.get(_key(c))
+        if srcrec.find(c):                            # 共用紀錄：這台或別台轉好了
+            continue
         if j is not None and j.status == "done":
             if resolve(j.output, extra):
                 continue
             det.append({"clip": nm, "why": "轉好了，但成品找不到（搬走了？）", "path": j.output}); bad += 1; continue
+        if j is not None and j.status in ("error", "failed") and fail_on():
+            fails.append(c)
+            det.append({"clip": nm, "why": "轉檔失敗 → 改名前會搬到 fail 資料夾" + (f"（{j.message[:60]}）" if getattr(j, "message", "") else ""),
+                        "path": "", "info": True})
+            continue
         if j is not None and j.status in ("error", "failed"):
             det.append({"clip": nm, "why": "轉檔失敗" + (f"：{j.message}" if getattr(j, "message", "") else ""), "path": ""}); bad += 1; continue
         hs = hist.get((str(c.get("num") or ""), int(history.source_bytes(c) or 0)), [])
@@ -140,7 +157,18 @@ def check(top: str, js: list) -> tuple[bool, str]:
         det.append({"clip": f"GP{c.get('num', '')}", "why": "檔案不完整（缺前或後鏡頭），不算", "path": "", "info": True})
     if bad:
         return False, f"{len(cs)} 支裡有 {bad} 支沒有確認到成品"
-    return True, f"{len(cs)} 支都轉好了" + (f"（另有 {len(inc)} 支不完整的不算）" if inc else "")
+    if fails and len(fails) == len(cs):
+        return False, f"{len(cs)} 支全部轉檔失敗（不改名）"
+    return True, (f"{len(cs) - len(fails)} 支都轉好了" + (f"，{len(fails)} 支失敗的會搬到 fail" if fails else "")
+                  + (f"（另有 {len(inc)} 支不完整的不算）" if inc else ""))
+
+
+def _move_fails(top: str):
+    fs = list((_S.get("fails") or {}).get(top) or [])
+    if fs:
+        import failmove
+        r = failmove.move(fs, "轉檔失敗（資料夾改名前自動搬）")
+        core.log(f"donefolder: {top}: {r.get('message')}", "job_log.txt")
 
 
 def _rename(top: str) -> str | None:
@@ -223,6 +251,7 @@ def rename_batch(folder: str, dry: bool = True, force: bool = False) -> dict:
         return {"ok": False, "exists": True, "message": why, "top": top}
     if os.path.exists(new):
         return {"ok": False, "exists": True, "message": f"已經有「{os.path.basename(new)}」這個資料夾了", "top": top}
+    _move_fails(top)
     r = _rename(top)
     if not r:
         return {"ok": False, "exists": True, "message": _S["wait"].get(top, "改不了名"), "top": top}
@@ -250,6 +279,7 @@ def run_once() -> list:
             else:
                 _S["wait"].pop(t, None)
             continue
+        _move_fails(t)
         new = _rename(t)
         if new:
             _S["wait"].pop(t, None)
@@ -276,4 +306,4 @@ def tick():
 
 
 def status() -> dict:
-    return {"on": on(), "last": list(_S["last"]), "wait": dict(_S["wait"])}
+    return {"on": on(), "fail_on": fail_on(), "last": list(_S["last"]), "wait": dict(_S["wait"])}
