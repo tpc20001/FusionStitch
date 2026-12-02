@@ -18,9 +18,10 @@ import time
 import core
 
 KNOBS = [("depth", [2, 3, 4]), ("seam_lock", [True, False]), ("seam_thread", [False, True]), ("gil", [2, 5]),
-         ("raw_upload", [False, True])]
+         ("raw_upload", [False, True]), ("dec1", [False, True])]
 NAMES = {"depth": "顯示卡排隊張數", "seam_lock": "接縫表輪流算", "seam_thread": "接縫表另開執行緒",
-         "gil": "Python 換手間隔", "raw_upload": "原始畫面直接送顯示卡（不佔 Python 的鎖）"}
+         "gil": "Python 換手間隔", "raw_upload": "原始畫面直接送顯示卡（不佔 Python 的鎖）",
+         "dec1": "硬體解碼只用 1 條 CPU 執行緒"}
 WIN_FRAMES = 3600          # 一個時段約幾格（2 條 × 2 段 × 900 格）
 MIN_RUNS = 3
 GAIN = 1.03
@@ -38,11 +39,16 @@ def _state() -> dict:
     st.setdefault("best", {"depth": 3, "seam_lock": True, "seam_thread": False})
     st["best"].setdefault("gil", 2)
     st["best"].setdefault("raw_upload", False)
+    st["best"].setdefault("dec1", False)
     st.setdefault("i", 0)
     st.setdefault("runs", {})
     st.setdefault("done", False)
     st.setdefault("t_done", 0)
     st.setdefault("log", [])
+    if st["done"] and st["runs"]:                 # 新版本多了要比的項目：接著比新的那幾項
+        miss = [i for i, (k, vs) in enumerate(KNOBS) if any(str(v) not in st["runs"].get(k, {}) for v in vs)]
+        if miss:
+            st.update(done=False, i=miss[0])
     return st
 
 

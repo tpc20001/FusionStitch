@@ -1639,6 +1639,7 @@ def run_video(job: Job):
                         break
                     if stop.is_set():
                         return
+                    t_ = {}
                     if gs is not None:
                         try:                                       # 🧪 自動調校：這一段用哪組（只影響速度）
                             import autotune
@@ -1658,8 +1659,9 @@ def run_video(job: Job):
                             run_end += 1
                         n_run = min(count, (run_end + 1) * seg) - k * seg
                         first = start + k * seg * step
-                        rf = media.FrameReader(tf, first, n_run, raw=use_gpu, step=step, ring=use_gpu)
-                        rb = media.FrameReader(tb, first + off, n_run, raw=use_gpu, step=step, ring=use_gpu)
+                        dth_ = 1 if (use_gpu and t_.get("dec1")) else None      # 🧪 硬體解碼只用 1 條 CPU 執行緒
+                        rf = media.FrameReader(tf, first, n_run, raw=use_gpu, step=step, ring=use_gpu, threads=dth_)
+                        rb = media.FrameReader(tb, first + off, n_run, raw=use_gpu, step=step, ring=use_gpu, threads=dth_)
                         media.check_conversion(rf)
                         rf.start(), rb.start()
                         last[0] = time.time()

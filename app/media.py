@@ -203,10 +203,12 @@ class FrameReader(threading.Thread):
     """
 
     def __init__(self, tl: Timeline, start: int, count: int | None = None, raw=True,
-                 scale: tuple[int, int] | None = None, gpu=True, qsize=4, step: int = 1, ring: bool = False):
+                 scale: tuple[int, int] | None = None, gpu=True, qsize=4, step: int = 1, ring: bool = False,
+                 threads: int | None = None):
         super().__init__(daemon=True)
         self.tl, self.start_frame, self.raw, self.scale, self.gpu = tl, start, raw, scale, gpu
         self.step = max(1, int(step))
+        self.threads = threads                     # 解碼器執行緒數（None＝FFmpeg 自己決定；自動調校會比 1）
         # count = frames delivered (every `step`-th source frame)
         self.count = count if count is not None else -(-(tl.total_frames - max(0, start)) // self.step)
         self.w, self.h = scale or (tl.width, tl.height)
@@ -231,6 +233,8 @@ class FrameReader(threading.Thread):
                 cmd += ["-hwaccel_output_format", "cuda"]
         if local_frame > 0:
             cmd += ["-ss", f"{local_frame / self.tl.fps:.6f}"]
+        if getattr(self, "threads", None):
+            cmd += ["-threads", str(int(self.threads))]
         cmd += ["-i", path, "-map", "0:v:0", "-frames:v", str(frames)]
         vf = []
         if self.step > 1:
