@@ -987,6 +987,14 @@ def why_not_full(d: dict, g: dict, drives: list, q) -> list:
     for x in drives:
         if float(x.get("busy") or 0) > 85:
             out.append({"lv": "warn", "t": f"💽 磁碟 {x['d']} 很忙（{float(x['busy']):.0f}%）：讀素材或寫成品來不及，硬碟是瓶頸。素材放 SSD 或開「中繼 SSD」會比較快。"})
+    thr = g.get("throttle") or ""
+    ck, ckm = float(g.get("clock") or 0), float(g.get("clock_max") or 0)
+    if thr and ckm and ck < ckm * 0.85 and (gu >= 50 or en >= 50):
+        tip = ("筆電常見：「渦輪／Turbo」模式把電優先給 CPU，顯示卡反而被限功率，轉檔變慢；試試一般／效能模式，或插電、墊高散熱。"
+               if "功耗" in thr else "顯示卡太熱降速了：清灰塵、墊高、把風扇調強一點。" if ("溫度" in thr or "過熱" in thr) else "")
+        out.append({"lv": "warn", "t": f"🔻 顯示卡降頻中（{thr}）：現在 {ck:.0f} MHz，最高可以 {ckm:.0f} MHz。{tip}"})
+    if (g.get("pstate") or "").upper() in ("P8", "P12") and gu < 20:
+        out.append({"lv": "warn", "t": f"💤 顯示卡在省電狀態（{g.get('pstate')}）：轉檔可能沒用到這張卡（例如跑到內顯）。到 Windows 設定 → 顯示器 → 圖形，把 FusionStitch 設成「高效能」。"})
     if en >= 90:
         out.append({"lv": "ok", "t": f"🎞 NVENC 編碼器已經滿了（{en:.0f}%）：這是顯示卡壓縮影片的硬體上限，再快就要降畫質或解析度。"})
     if gu >= 90:

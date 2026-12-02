@@ -24,6 +24,17 @@ NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 GPU_FIELDS = ["utilization.gpu", "utilization.encoder", "utilization.decoder", "temperature.gpu",
               "power.draw", "power.limit", "memory.used", "memory.total", "fan.speed", "clocks.gr", "name"]
+# 降頻原因（筆電渦輪模式把電給 CPU、過熱、功耗上限）：舊驅動可能不認得 → 先試，不行就不問
+GPU_EXTRA = ["clocks_throttle_reasons.active", "clocks.max.gr", "pstate"]
+THROTTLE = {0x4: "功耗上限", 0x8: "硬體降速", 0x20: "溫度（軟體）", 0x40: "過熱", 0x80: "電源煞車", 0x2: "應用程式鎖頻"}
+
+
+def throttle_text(mask) -> str:
+    try:
+        m = int(mask)
+    except (TypeError, ValueError):
+        return ""
+    return "、".join(t for b, t in THROTTLE.items() if m & b)
 
 
 def _volume_disks(letter: str) -> list[int]:
@@ -80,22 +91,30 @@ class PerfSampler:
         exe = shutil.which("nvidia-smi")
         if not exe:
             return
+        fields = list(GPU_FIELDS)
+        try:
+            r = subprocess.run([exe, "--query-gpu=" + ",".join(GPU_FIELDS + GPU_EXTRA), "--format=csv,noheader,nounits"],
+                               capture_output=True, text=True, timeout=10, creationflags=NO_WINDOW)
+            if r.returncode == 0 and len(r.stdout.splitlines()[0].split(",")) >= len(GPU_FIELDS + GPU_EXTRA):
+                fields = GPU_FIELDS + GPU_EXTRA
+        except Exception:
+            pass
         while not self.stop:
             try:
                 self._gpu_proc = subprocess.Popen(
-                    [exe, "--query-gpu=" + ",".join(GPU_FIELDS), "--format=csv,noheader,nounits", "-lms", "1000"],
+                    [exe, "--query-gpu=" + ",".join(fields), "--format=csv,noheader,nounits", "-lms", "1000"],
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                     creationflags=NO_WINDOW, text=True)
                 for line in self._gpu_proc.stdout:
                     parts = [p.strip() for p in line.split(",")]
-                    if len(parts) < len(GPU_FIELDS):
+                    if len(parts) < len(fields):
                         continue
                     def num(s):
                         try:
                             return float(s)
                         except ValueError:
                             return None
-                    g = dict(zip(GPU_FIELDS, parts))
+                    g = dict(zip(fields, parts))
                     self.gpu_name = g["name"]
                     with self.lock:
                         self.gpu = {"gpu": num(g["utilization.gpu"]), "enc": num(g["utilization.encoder"]),
@@ -103,6 +122,10 @@ class PerfSampler:
                                     "power": num(g["power.draw"]), "power_limit": num(g["power.limit"]),
                                     "mem_used": num(g["memory.used"]), "mem_total": num(g["memory.total"]),
                                     "fan": num(g["fan.speed"]), "clock": num(g["clocks.gr"]), "t": time.time()}
+                        if "pstate" in g:
+                            tr = g["clocks_throttle_reasons.active"]
+                            self.gpu.update(clock_max=num(g["clocks.max.gr"]), pstate=g["pstate"],
+                                            throttle=throttle_text(int(tr, 16) if tr.lower().startswith("0x") else tr))
                     if self.stop:
                         break
             except Exception:

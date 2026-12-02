@@ -130,7 +130,7 @@ def _loop(st, gen):
                          "job_log.txt")
                 cs = cpu_split()
                 if cs:
-                    core.log("🧮 CPU 分給誰（整台電腦的 %，最近 60 秒）：" + cs, "job_log.txt")
+                    core.log("🧮 CPU 分給誰（整台電腦的 %，最近 60 秒）：" + cs + _gpu_note(), "job_log.txt")
         time.sleep(0.1)
 
 
@@ -198,5 +198,23 @@ def cpu_split(tag: str = "log") -> str:
         parts.append(f"電腦上其他程式 {rest / dt * 100:.0f}%")
         _CP[tag + "_s"] = "、".join(parts)
         return _CP[tag + "_s"]
+    except Exception:
+        return ""
+
+
+def _gpu_note() -> str:
+    try:
+        from PySide6.QtWidgets import QApplication
+        g = dict(getattr(getattr(QApplication.instance(), "_fs_perf", None), "gpu", {}) or {})
+        if not g:
+            return ""
+        t = (f"｜顯示卡 {g.get('gpu') or 0:.0f}%、NVENC {g.get('enc') or 0:.0f}%、NVDEC {g.get('dec') or 0:.0f}%、"
+             f"{g.get('clock') or 0:.0f}/{g.get('clock_max') or 0:.0f} MHz、{g.get('power') or 0:.0f}/{g.get('power_limit') or 0:.0f} W、"
+             f"{g.get('temp') or 0:.0f}°C")
+        if g.get("pstate"):
+            t += f"、{g['pstate']}"
+        if g.get("throttle"):
+            t += f"、降頻：{g['throttle']}"
+        return t
     except Exception:
         return ""
