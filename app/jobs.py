@@ -1539,9 +1539,37 @@ def run_video(job: Job):
                 job.detail = (f"第 {k + 1}/{n_parts} 段" if n_workers == 1 else
                               f"已完成 {shared['parts_done']}/{n_parts} 段，同時轉 {n_workers} 段")
 
+        def _finish_part(enc, err_buf, tmp, k, written, tm_, rf):
+            """(背景) 一段的收尾：等壓縮器結束、檢查、存檔、記時間。失敗 → 整支停下來重試."""
+            try:
+                rc = enc.wait()
+                if job.cancel or job.pause or stop.is_set():
+                    return
+                if rc != 0:
+                    raise RuntimeError("編碼失敗：" + b"".join(err_buf).decode(errors="replace")[-600:])
+                core.fsync_path(tmp)                # 斷電保護: a finished part is on the disk before it counts
+                os.replace(tmp, part_path(k))
+                try:
+                    el_ = time.time() - tm_["t0"]
+                    job.tm_last = {"read": tm_["read"], "gpu": tm_["gpu"], "put": tm_["put"], "el": el_,
+                                   "fps": written / max(el_, 1e-6), "workers": n_workers, "t": time.time()}
+                    core.log(f"⏱ #{job.id} 第 {k + 1}/{n_parts} 段：{written} 格 {el_:.1f} 秒（{written / max(el_, 1e-6):.1f} 格/秒）"
+                             f"｜讀原檔 {tm_['read']:.1f}、拼接 {tm_['gpu']:.1f}、等編碼 {tm_['put']:.1f}、"
+                             f"其他 {max(0.0, el_ - tm_['read'] - tm_['gpu'] - tm_['put']):.1f} 秒｜同時 {n_workers} 段"
+                             f"｜讀管線每張 {(rf.n_reads / max(1, rf.n_frames)) if rf else 0:.0f} 次", "job_log.txt")
+                except Exception:
+                    pass
+                with lock:
+                    shared["parts_done"] += 1
+            except BaseException as e:
+                with lock:
+                    errors.append(e)
+                stop.set()
+
         def worker(ks: list):
             """Converts the parts in ks (ascending) with its own decoders, stitcher and encoder."""
             gs = rf = rb = None
+            pending = []                          # 背景收尾中的段
             last = [time.time()]
             try:
                 if use_gpu:
@@ -1680,29 +1708,34 @@ def run_video(job: Job):
                             w.q.put(None, timeout=5)
                         except queue.Full:
                             enc.kill()
-                        w.join(timeout=30)
+                        w.join(timeout=30)              # 畫面都寫進壓縮器了（緩衝可以給下一段用）
                         if job.cancel or job.pause or stop.is_set():
                             enc.kill()
-                        rc = enc.wait()
-                    if rc != 0 or w.error:
+                    if job.cancel or job.pause or stop.is_set():
+                        enc.wait()
+                        continue_ = False
+                    else:
+                        continue_ = True
+                    if not continue_:
+                        if job.pause:
+                            raise Paused()
+                        if job.cancel:
+                            raise Cancelled()
+                        raise _Stop()
+                    if w.error:
+                        enc.kill()
+                        enc.wait()
                         raise RuntimeError("編碼失敗：" + b"".join(err_buf).decode(errors="replace")[-600:])
                     if written == 0:
+                        enc.wait()
                         tmp.unlink(missing_ok=True)
                         return
-                    core.fsync_path(tmp)                # 斷電保護: a finished part is on the disk before it counts
-                    os.replace(tmp, part_path(k))
-                    try:
-                        el_ = time.time() - tm_["t0"]
-                        job.tm_last = {"read": tm_["read"], "gpu": tm_["gpu"], "put": tm_["put"], "el": el_,
-                                       "fps": written / max(el_, 1e-6), "workers": n_workers, "t": time.time()}
-                        core.log(f"⏱ #{job.id} 第 {k + 1}/{n_parts} 段：{written} 格 {el_:.1f} 秒（{written / max(el_, 1e-6):.1f} 格/秒）"
-                                 f"｜讀原檔 {tm_['read']:.1f}、拼接 {tm_['gpu']:.1f}、等編碼 {tm_['put']:.1f}、"
-                                 f"其他 {max(0.0, el_ - tm_['read'] - tm_['gpu'] - tm_['put']):.1f} 秒｜同時 {n_workers} 段"
-                                 f"｜讀管線每張 {(rf.n_reads / max(1, rf.n_frames)) if rf else 0:.0f} 次", "job_log.txt")
-                    except Exception:
-                        pass
-                    with lock:
-                        shared["parts_done"] += 1
+                    # ⚡ 收尾（等壓縮器把最後幾格壓完、存檔）放到背景，這條馬上接著拼下一段
+                    #   （Tower 抽樣：每段結尾空等壓縮器約佔 8%）
+                    fin_th = threading.Thread(target=_finish_part, daemon=True,
+                                              args=(enc, err_buf, tmp, k, written, dict(tm_), rf), name=f"part{k}")
+                    fin_th.start()
+                    pending.append(fin_th)
             except _Stop:
                 pass
             except BaseException as e:            # Paused / Cancelled / DiskFull / errors: stop the others too
@@ -1715,6 +1748,8 @@ def run_video(job: Job):
                         r_.close()
                 if gs is not None:
                     gs.release()
+                for th_ in pending:                  # 背景收尾的段都做完，這條才算結束
+                    th_.join()
 
         size_ = -(-len(missing) // n_workers)
         chunks = [missing[i * size_:(i + 1) * size_] for i in range(n_workers)]

@@ -123,6 +123,12 @@ jobs:
           Get-ChildItem work/ffx -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination work/ffmpeg
           & work/ffmpeg/ffmpeg.exe -hide_banner -version | Select-Object -First 1
           & work/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|qsv|amf"
+      - name: 量讀畫面的管線（只印結果）
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:PATH = "$pwd\work\ffmpeg;" + $env:PATH
+          python tools/pipebench.py work/ffmpeg/ffmpeg.exe
       - name: 做更新包和 update.json
         run: python tools/make_release.py --dist work/dist/FusionStitch --out out --repo "${{ steps.r.outputs.repo }}" --ffmpeg work/ffmpeg
       - uses: actions/upload-artifact@v4

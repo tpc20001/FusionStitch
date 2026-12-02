@@ -117,6 +117,29 @@ def _timeline(files: list[str]) -> Timeline:
 
 
 FAST_PIPE = os.environ.get("FS_FAST_PIPE", "1") != "0"
+BIG_PIPE = os.environ.get("FS_BIG_PIPE", "1") != "0"
+
+
+def popen_bigpipe(cmd: list, creationflags=0) -> subprocess.Popen:
+    """Windows：stdout 用 32 MB 的管線（預設只有 4 KB），一張 4K 畫面一兩次就讀完，
+    讀的執行緒不用為了一張畫面醒來幾百次、搶幾百次 Python 的鎖。其他系統／失敗 → 一般的管線."""
+    if os.name == "nt" and BIG_PIPE:
+        try:
+            import _winapi
+            import msvcrt
+            r, w = _winapi.CreatePipe(None, 1 << 25)
+            wfd = msvcrt.open_osfhandle(w, 0)
+            try:
+                p = subprocess.Popen(cmd, stdout=wfd, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                     creationflags=creationflags, bufsize=0)
+            finally:
+                os.close(wfd)
+            p.stdout = open(msvcrt.open_osfhandle(r, os.O_RDONLY), "rb", buffering=0)
+            return p
+        except Exception:
+            pass
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                            creationflags=creationflags, bufsize=0)
 
 
 class FrameReader(threading.Thread):
@@ -207,9 +230,7 @@ class FrameReader(threading.Thread):
                 ci, local = self.tl.locate(frame)
                 avail = self.tl.frames[ci] - local
                 take = min(remaining, -(-avail // st))           # selected frames in this chapter
-                self.proc = subprocess.Popen(self._cmd(self.tl.files[ci], local, take),
-                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                             stdin=subprocess.DEVNULL, creationflags=ff.NO_WINDOW, bufsize=0)
+                self.proc = popen_bigpipe(self._cmd(self.tl.files[ci], local, take), ff.NO_WINDOW)
                 got_chapter = 0
                 while got_chapter < take and not self.stop_flag:
                     if self._ring is not None:
