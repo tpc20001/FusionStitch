@@ -2891,10 +2891,54 @@ class PerfPage(QWidget):
         self.note = QLabel("提示：轉檔時 NVENC 接近 100% 代表 GPU 編碼已滿載；素材硬碟讀取若持續很高（HDD 約 150–250 MB/s），瓶頸可能在硬碟。")
         self.note.setObjectName("sub"); self.note.setWordWrap(True)
         l.addWidget(self.note)
+        # 🔎 在做什麼／⚡ 為什麼沒跑滿／📈 每一版的速度（跟手機效能視窗同一套，在背景算，3 秒一次）
+        self.insight = QLabel("")
+        self.insight.setTextFormat(Qt.RichText); self.insight.setWordWrap(True)
+        self.insight.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.insight.setStyleSheet("QLabel{background:#0f1a24;border:1px solid #1e3346;border-radius:10px;padding:10px;font-size:10pt}")
+        l.addWidget(self.insight)
+        self._ins = {"html": None, "busy": False, "t": 0.0}
         l.addStretch()
 
     _dinfo: dict = {}
     _dinfo_t = 0.0
+
+    def _insight(self, data):
+        """背景執行緒：組出 🔎⚡📈 的 HTML（webpc 的判斷，跟手機一樣）."""
+        import html as _h
+        try:
+            import webpc
+            g = dict(perf_sampler().gpu or {})
+            drives = [{"d": L, "busy": x.get("busy", 0)} for L, x in (data.get("disks") or {}).items()]
+            q = job_queue()
+            parts = []
+            dg = webpc.doing(q)
+            names = (("cpu", "CPU"), ("dec", "NVDEC（解碼）"), ("gpu", "GPU 3D（拼接）"), ("enc", "NVENC（編碼）"),
+                     ("vram", "顯示記憶體"), ("disk", "硬碟"))
+            rows = "".join(f"<tr><td style='color:#8fb8d8;padding-right:10px;white-space:nowrap'><b>{t}</b></td>"
+                           f"<td>{'<br>'.join(_h.escape(x) for x in dg.get(k) or []) or '<span style=color:#7a8794>沒在用</span>'}</td></tr>"
+                           for k, t in names)
+            parts.append(f"<b>🔎 FusionStitch 現在在做什麼</b><table style='margin:4px 0 10px'>{rows}</table>")
+            col = {"warn": "#ffb347", "ok": "#45d483"}
+            why = webpc.why_not_full(data, g, drives, q)
+            if why:
+                parts.append("<b>⚡ 為什麼沒有跑到 100%</b><br>" + "<br>".join(
+                    f"<span style='color:{col.get(w['lv'], '#e8ecf2')}'>{_h.escape(w['t'])}</span>" for w in why))
+            sp = webpc.speed_hist()
+            L = sp.get("by_ver") or []
+            if L:
+                t = "<br><br><b>📈 每一版的轉檔速度（這台電腦，轉完的影片平均每秒拼幾格）</b><br>"
+                if len(L) >= 2 and L[0]["fps"]:
+                    pct = (L[-1]["fps"] / L[0]["fps"] - 1) * 100
+                    t += (f"V{L[0]['v']} → V{L[-1]['v']}：<b style='color:{'#45d483' if pct >= 0 else '#ffb347'}'>"
+                          f"{'快了' if pct >= 0 else '慢了'} {abs(pct):.0f}%</b><br>")
+                t += "　".join(f"V{x['v']} <b>{x['fps']:.2f}</b>（{x['n']} 支）" for x in L)
+                parts.append(t)
+            self._ins["html"] = "".join(parts)
+        except Exception as e:
+            self._ins["html"] = f"<span style='color:#7a8794'>（分析暫時無法顯示：{_h.escape(str(e))}）</span>"
+        finally:
+            self._ins["busy"] = False
 
     def refresh(self, data, hist):
         g = data.get("gpu") or {}
@@ -2915,6 +2959,12 @@ class PerfPage(QWidget):
         put("vram", f"{(g.get('mem_used') or 0) / 1024:.1f} / {(g.get('mem_total') or 0) / 1024:.1f} GB" if g else "—", [])
         run = job_queue().running()
         put("fps", f"{run.fps:.1f} fps" if run else "閒置", hist.get("fps", []))
+        if self._ins["html"] is not None:
+            self.insight.setText(self._ins["html"])
+            self._ins["html"] = None
+        if self.isVisible() and not self._ins["busy"] and time.time() - self._ins["t"] > 3:
+            self._ins.update(busy=True, t=time.time())
+            threading.Thread(target=self._insight, args=(dict(data),), daemon=True, name="perf-insight").start()
         for letter, d in (data.get("disks") or {}).items():
             c = self.disk_cards.get(letter)
             if c is None:
