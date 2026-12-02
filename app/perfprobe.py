@@ -16,7 +16,8 @@ import core
 
 GEN = 1
 # 這些執行緒大部分時間在 time.sleep（內建函式看不到），不算在搶
-QUIET = ("FSCloudUpd", "perf", "freezewatch", "hsdecide", "srcrec", "bgwork", "handshake", "pace", "fs-err", "cloudlog", "fs-convcheck")
+QUIET = ("FSCloudUpd", "perf", "freezewatch", "hsdecide", "srcrec", "bgwork", "handshake", "pace", "fs-err", "cloudlog", "fs-convcheck",
+         "fs-writer", "fs-reader")      # 讀解碼／寫壓縮器的執行緒大多卡在管線（不搶 Python 的鎖），不列
 WIN = 30.0
 IDLE_FN = {"wait", "_wait_for_tstate_lock", "get", "sleep", "select", "accept", "recv", "recv_into", "readinto",
            "read", "readline", "_recv", "join", "acquire", "wait_for", "poll", "serve_forever", "_worker", "exec"}

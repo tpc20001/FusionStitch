@@ -3796,6 +3796,8 @@ class LogPage(QWidget):
         b = QPushButton("開啟 LOG 資料夾"); b.clicked.connect(lambda: os.startfile(core.LOG_DIR)); top.addWidget(b)
         b = QPushButton("🩺 安裝檢查"); b.setToolTip("檢查並補裝 FFmpeg、顯示卡驅動、VC++、Tailscale，試讀素材；結果寫在 LOG\\安裝檢查報告.txt")
         b.clicked.connect(run_setup_check); top.addWidget(b)
+        b = QPushButton("📋 複製速度摘要給 Claude"); b.setToolTip("最近 2 小時跟速度有關的紀錄整理成幾十行，複製後貼到對話就好")
+        b.clicked.connect(self._logsum); top.addWidget(b)
         b = QPushButton("重新整理"); b.clicked.connect(self.refresh); top.addWidget(b)
         l.addLayout(top)
         self.files = QComboBox(); self.files.currentIndexChanged.connect(self.show_file); l.addWidget(self.files)
@@ -3811,6 +3813,16 @@ class LogPage(QWidget):
             self.files.setCurrentIndex(max(0, self.files.findText(cur)))
         self.files.blockSignals(False)
         self.show_file()
+
+    def _logsum(self):
+        try:
+            import logsum
+            t = logsum.make(120)
+        except Exception as e:
+            t = f"做不出來：{e}"
+        QApplication.clipboard().setText(t)
+        self.txt.setPlainText(t)
+        QMessageBox.information(self, "速度摘要", "已複製到剪貼簿，貼到對話就好。\n（下面也顯示出來了）")
 
     def show_file(self, *_):
         p = core.LOG_DIR / self.files.currentText() if self.files.currentText() else None

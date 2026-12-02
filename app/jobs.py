@@ -1099,7 +1099,7 @@ class _Writer(threading.Thread):
     """Feeds one encoder process; any failure is kept for the main loop."""
 
     def __init__(self, proc):
-        super().__init__(daemon=True)
+        super().__init__(daemon=True, name="fs-writer")
         self.proc, self.q, self.error = proc, queue.Queue(maxsize=3), None
         self.written = 0
 

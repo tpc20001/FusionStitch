@@ -205,7 +205,7 @@ class FrameReader(threading.Thread):
     def __init__(self, tl: Timeline, start: int, count: int | None = None, raw=True,
                  scale: tuple[int, int] | None = None, gpu=True, qsize=4, step: int = 1, ring: bool = False,
                  threads: int | None = None):
-        super().__init__(daemon=True)
+        super().__init__(daemon=True, name="fs-reader")
         self.tl, self.start_frame, self.raw, self.scale, self.gpu = tl, start, raw, scale, gpu
         self.step = max(1, int(step))
         self.threads = threads                     # 解碼器執行緒數（None＝FFmpeg 自己決定；自動調校會比 1）

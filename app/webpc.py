@@ -1384,6 +1384,11 @@ def logx_make(minutes=None, t_from=None, t_to=None) -> dict:
         except OSError:
             pass
         z.writestr("00_摘要.txt", "\n".join(summary))
+        try:
+            import logsum
+            z.writestr("01_給Claude的速度摘要.txt", logsum.make(max(30.0, (to - fr) / 60)))
+        except Exception as e:
+            z.writestr("01_給Claude的速度摘要.txt", f"（做不出來：{e}）")
     return {"name": name, "bytes": out.stat().st_size, "lines": lines, "summary": "\n".join(summary),
             "from": time.strftime("%m/%d %H:%M", time.localtime(fr)), "to": time.strftime("%m/%d %H:%M", time.localtime(to))}
 
@@ -1709,6 +1714,9 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 return J(issues())
             if path == "/api/logx/make":
                 return J(logx_make(query.get("min"), query.get("from"), query.get("to")))
+            if path == "/api/logsum":
+                import logsum
+                return J({"text": logsum.make(float(query.get("min") or 120))})
             if path == "/api/logx/list":
                 return J(logx_list())
             if path == "/api/logx/dl":
