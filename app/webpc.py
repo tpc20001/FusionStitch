@@ -664,6 +664,23 @@ def _outputs(sel: str = "") -> dict:
         folders.append({"i": i, "path": str(f), "name": f.name or str(f), "count": n, "exists": f.is_dir(),
                         "current": bool(cur) and i == 0, "removable": not (bool(cur) and i == 0)})
     items.sort(key=lambda x: -x["mtime"])
+    try:                                               # 來源：日期資料夾\前鏡頭檔（從轉檔佇列查）
+        import re as _re
+        q = _queue()
+        sm = {}
+        for j in (q.jobs if q else []):
+            f_ = (j.clip.get("front") or [""])[0]
+            if j.output and f_:
+                sm[os.path.basename(j.output).lower()] = f_
+        for it in items[:800]:
+            f_ = sm.get(it["file"].lower())
+            if f_:
+                ps_ = Path(f_).parts
+                top_ = next((x for x in reversed(ps_[:-1]) if not _re.match(r"^\d{3}G[A-Z]{4}$", x, _re.I)), "")
+                it["src"] = f"{top_}\\{Path(f_).name}"
+                it["srcp"] = f_
+    except Exception:
+        pass
     return {"folder": str(fs[int(sel)]) if sel.isdigit() and int(sel) < len(fs) else (str(cur or "")),
             "folders": folders, "sel": sel, "items": items[:800], "total": len(items)}
 
