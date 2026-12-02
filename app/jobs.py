@@ -1672,7 +1672,7 @@ def run_video(job: Job):
                            *([] if core.cfg("safe_mode") else ["-avioflags", "direct", "-blocksize", str(1 << 26)]),
                            # 輸入也標明 BT.709 有限範圍（拼接器本來就是這樣寫）：新版 FFmpeg 看到輸入「沒標」、輸出「有標」
                            # 會插一個 CPU 轉換把整張 5.7K 畫面再算一次（雲端實測 40 張多 8 秒 CPU）；標一樣就直接交給 NVENC，畫面一模一樣
-                           *COLOR_TAGS,
+                           *([] if core.cfg("safe_mode") else COLOR_TAGS),
                            "-f", "rawvideo", "-pix_fmt", in_fmt, "-s", f"{ow}x{oh}", "-r", out_rate_str, "-i", "-",
                            *venc, *COLOR_TAGS, "-bsf:v", bsf, "-an", str(tmp)]
                     enc = media.popen_bigpipe_in(cmd, ff.NO_WINDOW)    # 大管線：壓縮器偶爾慢一下不會馬上卡住拼接
