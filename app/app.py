@@ -4151,9 +4151,10 @@ class MainWindow(QMainWindow):
         s.job_info = {"fps": run.fps if run else 0}
         if self.float.isVisible():
             self.float.refresh(data, hist, run)
-        if self.stack.currentIndex() == PAGE_PERF:
+        if self.isVisible() and self.stack.currentIndex() == PAGE_PERF:
             self.perf_page.refresh(data, hist)
-        if self.stack.currentIndex() == PAGE_QUEUE:
+        shown_ = self.isVisible() and not self.isMinimized()   # 縮到系統匣／最小化：不用每秒重畫看不到的頁
+        if shown_ and self.stack.currentIndex() == PAGE_QUEUE:
             self.queue_page.refresh()
         q = job_queue()
         n = sum(1 for j in q.jobs if j.status in ("queued", "running"))
@@ -4169,7 +4170,7 @@ class MainWindow(QMainWindow):
             self.side_job.setText("")
             self.side_bar.hide()
             self.tray.setToolTip("FusionStitch")
-        if self.stack.currentIndex() == PAGE_LIBRARY and int(time.time()) % 3 == 0:
+        if shown_ and self.stack.currentIndex() == PAGE_LIBRARY and int(time.time()) % 3 == 0:
             self.library.refresh_status()
 
     # ---- performance float
