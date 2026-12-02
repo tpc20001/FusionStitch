@@ -1506,7 +1506,14 @@ def run_video(job: Job):
         n_workers = 1
         if use_gpu:
             import gpu
-            n_workers = max(1, min(3, int(core.cfg("parallel_segments") or 2), len(missing)))
+            n_user = max(1, min(3, int(core.cfg("parallel_segments") or 2)))
+            try:                                  # 🧪 自動調校：這一支同時轉幾段
+                import autotune
+                n_user = autotune.job_parts(n_user)
+            except Exception:
+                pass
+            n_workers = max(1, min(3, n_user, len(missing)))
+            job.n_workers_used = n_workers
         in_fmt = ("p010le" if bits == 10 else "nv12") if use_gpu else "yuv420p"
         bsf = ("hevc_metadata" if preset["codec"] == "hevc" else "h264_metadata") + \
               f"=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0"   # the stitcher always writes limited range
@@ -1908,6 +1915,13 @@ def run_video(job: Job):
         e_ = getattr(job, "est", None)
         loop_s = (time.time() - e_.t0) if e_ and e_.t0 else 0.0
         n_ = e_.n if e_ else 0
+        try:
+            import autotune
+            lt_ = (job.t_fin0 - e_.t0) if e_ and e_.t0 and getattr(job, "t_fin0", None) else loop_s
+            if getattr(job, "n_workers_used", None) and lt_ > 60 and n_ > 300 and not getattr(job, "throttled", False):
+                autotune.job_done(job.n_workers_used, n_ / lt_)
+        except Exception:
+            pass
         history.add({"time": time.time(), "output": out, "clip": job.clip.get("name", ""), "num": job.clip.get("num", ""),
                      "src": history.source_bytes(src_clip), "out": out_size_, "duration": info["duration"],
                      "frames": n_, "fps": round(n_ / loop_s, 3) if loop_s > 5 and n_ > 50 else None,

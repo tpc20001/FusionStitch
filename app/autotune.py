@@ -138,3 +138,56 @@ def apply_process(cfg: dict):
         v = max(1, min(10, int(cfg["gil"]))) / 1000.0
         if abs(sys.getswitchinterval() - v) > 1e-6:
             sys.setswitchinterval(v)
+
+
+# ---------------------------------------------------------------- 一支影片同時轉幾段（以「支」為單位比）
+def job_parts(user: int) -> int:
+    """這一支要同時轉幾段：先用你設的；也試少一段（和顯示記憶體很空時多一段），各 3 支以上，快 3% 才換."""
+    user = max(1, min(3, int(user or 2)))
+    if not on():
+        return user
+    with _L:
+        st = _state()
+        jp = st.setdefault("jobs", {"user": user, "runs": {}, "best": user})
+        if jp.get("user") != user:                       # 你改了設定：重新比
+            jp.update(user=user, runs={}, best=user)
+            _save(st)
+        cands = [user] + ([user - 1] if user > 1 else [])
+        try:
+            from PySide6.QtWidgets import QApplication
+            pf = getattr(QApplication.instance(), "_fs_perf", None)
+            g = (pf.snapshot()[0].get("gpu") or {}) if pf else {}
+            if user < 3 and g.get("mem_total") and g.get("mem_used", 0) / g["mem_total"] < 0.5:
+                cands.append(user + 1)
+        except Exception:
+            pass
+        runs = jp["runs"]
+        todo = [c for c in cands if len(runs.get(str(c), [])) < MIN_RUNS]
+        if todo:
+            return min(todo, key=lambda c: len(runs.get(str(c), [])))
+        return int(jp.get("best", user))
+
+
+def job_done(n: int, fps: float):
+    """一支轉完：記下「同時 n 段」這支的拼接速度（格／秒）."""
+    if not on() or not fps:
+        return
+    with _L:
+        st = _state()
+        jp = st.setdefault("jobs", {"user": n, "runs": {}, "best": n})
+        r = jp["runs"].setdefault(str(n), [])
+        r.append(round(float(fps), 2))
+        del r[:-6]
+        done = {k: statistics.median(v) for k, v in jp["runs"].items() if len(v) >= MIN_RUNS}
+        if len(done) >= 2:
+            user = str(jp.get("user"))
+            base = done.get(user, max(done.values()))
+            win = max(done, key=lambda k: done[k])
+            nb = int(win) if done[win] >= base * GAIN else int(jp.get("user"))
+            if nb != jp.get("best"):
+                msg = ("🧪 自動調校：一支同時轉幾段 " + "、".join(f"{k} 段 {v:.2f} 格/秒" for k, v in sorted(done.items()))
+                       + f" → 用 {nb} 段")
+                core.log(msg, "job_log.txt")
+                st["log"] = (st["log"] + [{"t": round(time.time()), "msg": msg}])[-20:]
+            jp["best"] = nb
+        _save(st)
