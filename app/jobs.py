@@ -787,7 +787,15 @@ class JobQueue:
             # ⚡ 在收尾（合併、搬檔，不用顯示卡）的不佔名額：它收尾時下一支就能先準備，
             #    顯示卡轉完一支馬上有下一支接上，不會空等
             busy_ = [j for j in act if not getattr(j, "t_fin0", None)]
-            if len(busy_) >= limit or (busy_ and not all(self._past_prep(j) for j in busy_)) or len(act) >= limit + 2:
+            prep_ = [j for j in busy_ if not self._past_prep(j)]
+            # 一次只讓一支在準備（讀硬碟、CPU）；可是顯示卡完全沒人在轉的時候，可以兩支一起準備，
+            # 顯示卡空出來時馬上有下一支接上（短片準備常常比轉檔還久）
+            try:
+                gpu_idle = not _gpu_gate()["holders"]
+            except Exception:
+                gpu_idle = False
+            prep_ok = not prep_ or (len(prep_) < 2 and gpu_idle and not core.cfg("safe_mode"))
+            if len(busy_) >= limit or not prep_ok or len(act) >= limit + 2:
                 self.cv.wait(2)
                 return
             try:                              # 🤝 握手：對方按了「這邊先跑」/優先比較高 → 新的先不開
