@@ -592,7 +592,11 @@ class GPUStitcher:
         except Exception:
             d_ = 2
         self.depth = max(2, min(4, d_))
-        self.pbos = [ctx.buffer(reserve=self.frame_bytes) for _ in range(max(3, self.depth))]   # 3 張先配好（自動調校會在 2／3 之間切換）
+        try:
+            n_pbo = max(3, self.depth) if (_core.cfg("safe_mode") or _core.cfg("gl_depth") == 2) else 4
+        except Exception:
+            n_pbo = max(3, self.depth)
+        self.pbos = [ctx.buffer(reserve=self.frame_bytes) for _ in range(n_pbo)]   # 先配好（自動調校會在 2／3／4 之間切換）
         self.n = 0
         self.done = 0
         self.raw = None
