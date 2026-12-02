@@ -251,7 +251,12 @@ class OutputsPage(QWidget):
         it = getattr(self.main, "nav_items", {}).get(getattr(self.main, "PAGE_OUTPUTS", -1))
         if it is None:
             return
-        n = 0 if self.isVisible() else self.new_count()
+        if self.isVisible():
+            n = 0
+        else:                                    # 數新成品要讀成品資料夾（可能是網路磁碟）：背景算，這次先用上次的數字
+            n = getattr(self, "_new_n", 0)
+            import bgwork
+            bgwork.later(("outs_new", id(self)), lambda: setattr(self, "_new_n", self.new_count()))
         it.setData(Qt.UserRole + 4, n if n else None)
         if self.isVisible():
             for i in range(self.list.count()):

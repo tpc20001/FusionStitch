@@ -596,7 +596,8 @@ class LibraryPage(QWidget):
     def outputs(self, c):
         """(finished outputs, leftover .parts folders) of a clip in the output folder."""
         out = output_folder(self.main.folder)
-        if not out.is_dir():
+        import fscache
+        if not fscache.isdir(out):
             return [], []
         key = f"GP{c['num']}_"
         files = [f for f in self.main.out_files(out) if key in f]
@@ -606,9 +607,9 @@ class LibraryPage(QWidget):
 
     def _check(self, path):
         """True/False once verified (ffprobe in the background); None = not checked yet (counts as OK)."""
-        try:
-            st = os.stat(path)
-        except OSError:
+        import fscache
+        st = fscache.stat(path)
+        if st is None:
             return None
         sig = (st.st_size, st.st_mtime)
         v = self._valid.get(path)
@@ -748,11 +749,11 @@ class LibraryPage(QWidget):
         txt, tip, pick, sizes = (est_txt + "（預估）" if est_txt else ""), "", None, {}
         if outs:
             sizes = {}
+            import fscache
             for p in outs:
-                try:
-                    sizes[p] = os.path.getsize(p)
-                except OSError:
-                    pass
+                sz_ = fscache.size(p)
+                if sz_ is not None:
+                    sizes[p] = sz_
             pick = next((p for p in main if p in sizes), next(iter(sizes), None))
             if pick:
                 src = meta.get("size") or 0
@@ -3943,6 +3944,16 @@ class MainWindow(QMainWindow):
     def out_files(self, folder: Path):
         now = time.time()
         if self._out_cache[1] == str(folder) and now - self._out_cache[0] < 3:
+            return self._out_cache[2]
+        import bgwork
+        if self._out_cache[1] == str(folder) and bgwork.on_ui():   # 畫面執行緒：先用上次的清單，背景重讀
+            def _bg(folder=folder):
+                try:
+                    fs = os.listdir(folder)
+                except OSError:
+                    fs = []
+                self._out_cache = (time.time(), str(folder), fs)
+            bgwork.later(("outfiles", str(folder)), _bg)
             return self._out_cache[2]
         try:
             files = os.listdir(folder)

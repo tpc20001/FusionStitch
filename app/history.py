@@ -236,7 +236,20 @@ def guess_job(j) -> float | None:
     return g
 
 
+_SCH = {"k": None, "t": 0.0, "v": None}
+
+
 def schedule(jobs_list) -> dict:
+    """（3 秒內同一批工作重用上次算的：電腦版、手機每秒都在問，幾百支一起算很花 CPU）"""
+    k = tuple((j.id, j.status, round(getattr(j, "progress", 0) or 0, 2)) for j in jobs_list)
+    if k == _SCH["k"] and time.time() - _SCH["t"] < 3 and _SCH["v"] is not None:
+        return dict(_SCH["v"])
+    v = _schedule(jobs_list)
+    _SCH.update(k=k, t=time.time(), v=v)
+    return dict(v)
+
+
+def _schedule(jobs_list) -> dict:
     """{job id: (finish timestamp or None, is_estimate_from_history)} for running + waiting jobs, in order."""
     out, t = {}, time.time()
     for j in jobs_list:

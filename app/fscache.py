@@ -1,0 +1,42 @@
+"""檔案資訊快取：同一個檔 30 秒內不再去問硬碟（網路磁碟／睡著的硬碟一問就慢）.
+畫面執行緒問的時候：有舊的就先回舊的、背景更新；完全沒問過才真的去問一次."""
+from __future__ import annotations
+
+import os
+import time
+
+_C: dict = {}
+TTL = 30.0
+
+
+def _now(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        st = None
+    _C[path] = (time.time(), st)
+    return st
+
+
+def stat(path: str):
+    """os.stat 的結果，或 None（不存在）."""
+    hit = _C.get(path)
+    if hit and time.time() - hit[0] < TTL:
+        return hit[1]
+    if hit:
+        import bgwork
+        if bgwork.on_ui():
+            bgwork.later(("st", path), _now, path)
+            return hit[1]
+    return _now(path)
+
+
+def size(path: str) -> int | None:
+    st = stat(path)
+    return st.st_size if st else None
+
+
+def isdir(path) -> bool:
+    import stat as _s
+    st = stat(str(path))
+    return bool(st) and _s.S_ISDIR(st.st_mode)
