@@ -1569,6 +1569,12 @@ def run_video(job: Job):
                     pass
                 with lock:
                     shared["parts_done"] += 1
+                if use_gpu:
+                    try:
+                        import autotune
+                        autotune.report(written)
+                    except Exception:
+                        pass
             except BaseException as e:
                 with lock:
                     errors.append(e)
@@ -1601,6 +1607,12 @@ def run_video(job: Job):
                         break
                     if stop.is_set():
                         return
+                    if gs is not None:
+                        try:                                       # 🧪 自動調校：這一段用哪組（只影響速度）
+                            import autotune
+                            gs.apply_tune(autotune.current())
+                        except Exception as e_:
+                            core.log(f"autotune: {e_}", "job_log.txt")
                     if prev is None or k != prev + 1:              # start (or jump): open decoders for this run
                         for r_ in (rf, rb):
                             if r_:

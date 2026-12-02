@@ -949,6 +949,20 @@ def why_not_full(d: dict, g: dict, drives: list, q) -> list:
                 out.append({"lv": "warn" if top[1] > 40 else "info", "t": f"👉 {hint}"})
     except Exception:
         pass
+    try:
+        import autotune
+        at = autotune.status()
+        if at["on"]:
+            if at["done"]:
+                out.append({"lv": "ok", "t": f"🧪 自動調校：已經在你的電腦上比完，用最快的一組（{at['best']}）；每 2 小時會再確認一次。"})
+            else:
+                w_ = at["window"]
+                out.append({"lv": "info", "t": f"🧪 自動調校中（只影響速度、畫質一樣）：正在比較「{at['testing']}」，這個時段用 {w_['cfg']}，"
+                                              f"已轉 {w_['frames']}/{w_['need']} 格。" + (f"目前量到：{at['runs']}" if at["runs"] else "")})
+            for m_ in at["log"][-2:]:
+                out.append({"lv": "info", "t": m_})
+    except Exception:
+        pass
     tm = None
     for j in run:
         t_ = getattr(j, "tm_last", None)

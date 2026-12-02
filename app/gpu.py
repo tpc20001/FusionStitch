@@ -592,7 +592,7 @@ class GPUStitcher:
         except Exception:
             d_ = 2
         self.depth = max(2, min(4, d_))
-        self.pbos = [ctx.buffer(reserve=self.frame_bytes) for _ in range(self.depth)]
+        self.pbos = [ctx.buffer(reserve=self.frame_bytes) for _ in range(max(3, self.depth))]   # 3 張先配好（自動調校會在 2／3 之間切換）
         self.n = 0
         self.done = 0
         self.raw = None
@@ -676,7 +676,7 @@ class GPUStitcher:
     def _seam_tables(self, front, back):
         """The gain / difference tables of this frame as bytes. No GL in here (with FS_SEAM_THREAD=1
         it runs in the helper thread)."""
-        with (_SEAM_LOCK if SEAM_LOCK else _NO_LOCK):
+        with (_SEAM_LOCK if getattr(self, "seam_lock", SEAM_LOCK) else _NO_LOCK):
             # SEAM_EVERY = N measures only every N-th frame at full rate (the measurement costs ~4 ms of
             # ~28 per frame); the tables then move linearly from one measurement to the next (one
             # measurement behind), so nothing jumps. Holding a table for two frames (R114) made the seam
@@ -699,7 +699,7 @@ class GPUStitcher:
     def _upload(self, front, back):
         """Source planes of both lenses (NV12 buffers) into their textures."""
         ysz = self.src_w * self.src_h
-        if self.raw is not None and RAW_UPLOAD:
+        if self.raw is not None and getattr(self, "raw_upload", RAW_UPLOAD):
             if self._raw_new:
                 self.raw.errors()
             for key, buf in (("f", front), ("b", back)):
@@ -958,6 +958,30 @@ class GPUStitcher:
                 self._render_now(front, back, self.pbos[self.n % D], tables)
                 self.n += 1
         return got
+
+    def apply_tune(self, t: dict):
+        """🧪 自動調校：每一段開始前（顯示卡上沒有排隊的畫面時）換設定；畫質都一樣."""
+        if self.n != self.done:
+            return
+        if "depth" in t:
+            try:
+                import core as _core
+                cap_ = 2 if _core.cfg("gl_depth") == 2 else len(self.pbos)   # 3 張出過錯的電腦：不再試
+            except Exception:
+                cap_ = len(self.pbos)
+            self.depth = max(2, min(cap_, int(t["depth"])))
+        if "seam_lock" in t:
+            self.seam_lock = bool(t["seam_lock"])
+        if "raw_upload" in t:
+            self.raw_upload = bool(t["raw_upload"])
+        if "seam_thread" in t and self.sg is not None:
+            on = bool(t["seam_thread"])
+            if on and self._sg_pool is None:
+                from concurrent.futures import ThreadPoolExecutor
+                self._sg_pool = ThreadPoolExecutor(1, thread_name_prefix="fs-seam")
+            elif not on and self._sg_pool is not None:
+                self._sg_pool.shutdown(wait=True)
+                self._sg_pool = None
 
     def flush(self, dst: bytearray) -> bool:
         """Copy out the oldest frame still on the GPU (call until it returns False)."""
