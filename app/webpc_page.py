@@ -999,7 +999,7 @@ function pfSpeed(P){const S_=P.speed;if(!S_||!(S_.by_ver||[]).length)return "";c
   return `<section class="ssec"><h3>📈 每一版的轉檔速度（這台電腦）</h3><div class="snote" style="margin-bottom:6px">轉完的影片平均每秒拼幾格（影片內容不同會有差，看趨勢）</div>
 <div style="display:grid;gap:5px;font-size:13px">${S_.by_ver.map(x=>`<div style="display:flex;gap:8px;align-items:center"><b style="flex:none;width:64px">V${esc(x.v)}</b><i style="flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden"><u style="display:block;height:100%;width:${x.fps/mx*100}%;background:#45d483"></u></i><span style="flex:none;width:118px;text-align:right">${x.fps.toFixed(2)} 格/秒 · ${x.n} 支</span></div>`).join("")}</div></section>`;}
 function pfWhy(P){const W=P.why;if(!W||!W.length)return "";const C={warn:"#ffb347",ok:"#45d483",info:"var(--text)"};
-  return `<section class="ssec"><h3>⚡ 為什麼沒有跑到 100%</h3><div style="display:grid;gap:8px;font-size:13px;line-height:1.55">${W.map(x=>`<div style="color:${C[x.lv]||C.info}">${esc(x.t)}</div>`).join("")}</div></section>`;}
+  return `<section class="ssec"><h3>⚡ 為什麼沒有跑到 100%</h3><div style="display:grid;gap:8px;font-size:13px;line-height:1.55">${W.map(x=>`<div style="color:${C[x.lv]||C.info}">${esc(x.t)}${x.t.startsWith("🛟")?` <button class="pill" onclick="act('/api/safemode',{on:false})">關掉安全模式</button>`:""}</div>`).join("")}</div></section>`;}
 function pfRender(host){const P=S.pf;if(!P||!host||!host.isConnected)return;const tiles=pfTiles(P);if(!S.pfSel||!tiles.find(t=>t.k===S.pfSel))S.pfSel=tiles[0].k;const sel=tiles.find(t=>t.k===S.pfSel);
   const keepY=host.scrollTop,g=(P.gpus||[])[0]||{};
   const temps=[["顯示卡",g.temp]];

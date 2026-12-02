@@ -1651,6 +1651,10 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 b = output_thumb(query.get("name", ""))
                 return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
             return None
+        if path == "/api/safemode":                  # 🛟 安全模式開關
+            core.set_cfg("safe_mode", bool(body.get("on")))
+            core.set_cfg("fail_streak", 0)
+            return J({"ok": True, "message": "安全模式：" + ("開（用原本的做法）" if body.get("on") else "關（用新的加速做法）")})
         if path == "/api/repair":                    # 🩹 修復專區
             import repair
             a = body.get("action")

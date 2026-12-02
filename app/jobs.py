@@ -860,7 +860,8 @@ class JobQueue:
             tb_ = traceback.format_exc()
             core.log(f"JOB {job.id} {job.output} FAILED\n{tb_}", "job_log.txt")
             # 🛟 保險：連續 3 次失敗、而且不是素材壞掉 → 這一輪加速的新做法全部先關掉（安全模式），照舊的方式轉
-            if not any(x in str(e) for x in ("解碼失敗", "Invalid data", "讀不到", "找不到", "空間不夠", "磁碟")):
+            if not any(x in str(e) for x in ("解碼", "Invalid data", "讀不到", "找不到", "空間", "磁碟", "沒有轉完",
+                                              "比應有的短", "moov", "打不開", "不完整")):
                 n_f = int(core.cfg("fail_streak") or 0) + 1
                 core.set_cfg("fail_streak", n_f)
                 if n_f >= 3 and not core.cfg("safe_mode"):
