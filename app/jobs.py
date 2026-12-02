@@ -16,6 +16,7 @@ import hashlib
 import json
 import math
 import os
+import collections
 import queue
 import shutil
 import subprocess
@@ -783,7 +784,10 @@ class JobQueue:
         with self.cv:
             act = [j for j in self.jobs if j.status == "running"]
             limit = max(1, min(4, int(core.cfg("parallel_jobs") or 1)))
-            if len(act) >= limit or (act and not all(self._past_prep(j) for j in act)):
+            # ⚡ 在收尾（合併、搬檔，不用顯示卡）的不佔名額：它收尾時下一支就能先準備，
+            #    顯示卡轉完一支馬上有下一支接上，不會空等
+            busy_ = [j for j in act if not getattr(j, "t_fin0", None)]
+            if len(busy_) >= limit or (busy_ and not all(self._past_prep(j) for j in busy_)) or len(act) >= limit + 2:
                 self.cv.wait(2)
                 return
             try:                              # 🤝 握手：對方按了「這邊先跑」/優先比較高 → 新的先不開
@@ -1566,8 +1570,9 @@ def run_video(job: Job):
                     errors.append(e)
                 stop.set()
 
-        def worker(ks: list):
-            """Converts the parts in ks (ascending) with its own decoders, stitcher and encoder."""
+        def worker(me: int):
+            """Converts parts with its own decoders, stitcher and encoder: first its own run (queues[me]),
+            then, when that is done, the back half of the longest other run (so both finish together)."""
             gs = rf = rb = None
             pending = []                          # 背景收尾中的段
             last = [time.time()]
@@ -1586,7 +1591,10 @@ def run_video(job: Job):
                     fin = Finisher(opts.get("grade"), opts.get("patch"), spec, ow, oh)
                 n_out = 0
                 prev = None
-                for i, k in enumerate(ks):
+                while True:
+                    k, rest_ = _claim(me)                          # ⚡ 自己的段做完就去分別人後面的段
+                    if k is None:
+                        break
                     if stop.is_set():
                         return
                     if prev is None or k != prev + 1:              # start (or jump): open decoders for this run
@@ -1594,7 +1602,9 @@ def run_video(job: Job):
                             if r_:
                                 r_.close()
                         run_end = k
-                        while i + (run_end - k) + 1 < len(ks) and ks[i + (run_end - k) + 1] == run_end + 1:
+                        for x_ in rest_:
+                            if x_ != run_end + 1:
+                                break
                             run_end += 1
                         n_run = min(count, (run_end + 1) * seg) - k * seg
                         first = start + k * seg * step
@@ -1754,10 +1764,28 @@ def run_video(job: Job):
         size_ = -(-len(missing) // n_workers)
         chunks = [missing[i * size_:(i + 1) * size_] for i in range(n_workers)]
         chunks = [c_ for c_ in chunks if c_]
+        queues = [collections.deque(c_) for c_ in chunks]
+        qlock = threading.Lock()
+
+        def _claim(me: int):
+            """下一段給第 me 條：自己的先；做完了就分走最長那條後半段（還沒開始的）."""
+            with qlock:
+                q_ = queues[me]
+                if not q_:
+                    other = max(queues, key=len)
+                    if other is not q_ and other:
+                        n_ = max(1, len(other) // 2)
+                        stolen = [other.pop() for _ in range(n_)][::-1]
+                        q_.extend(stolen)
+                        core.log(f"⚡ #{job.id} 第 {me + 1} 條做完自己的，接手第 {stolen[0] + 1}～{stolen[-1] + 1} 段", "job_log.txt")
+                if not q_:
+                    return None, []
+                k_ = q_.popleft()
+                return k_, list(q_)
         if len(chunks) == 1:
-            worker(chunks[0])
+            worker(0)
         else:
-            ths = [threading.Thread(target=worker, args=(c_,), daemon=True) for c_ in chunks]
+            ths = [threading.Thread(target=worker, args=(i_,), daemon=True) for i_ in range(len(chunks))]
             for t_ in ths:
                 t_.start()
                 time.sleep(1.0)                     # stagger start-up (GL context, decoder seek)
