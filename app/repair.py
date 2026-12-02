@@ -245,7 +245,7 @@ def _cut(src: str, t0: float, t1: float, dst: str, video: bool) -> bool:
     return True
 
 
-def fix_one(c: dict) -> dict:
+def fix_one(c: dict, base: str | None = None) -> dict:
     """好區段剪出來 → repaired\\100GFRNT\\GPFR<num>.MP4、GF01<num>.MP4…（後鏡頭、WAV 一樣）."""
     r = _S["clips"].get(c["id"]) or {}
     if r.get("state") != "fixable":
@@ -254,8 +254,18 @@ def fix_one(c: dict) -> dict:
             return r
     r.update(state="fixing", msg="剪接中…")
     durs = r.get("durs") or []
-    base = os.path.join(_S["folder"], OUT)
+    base = base or os.path.join(_S["folder"], OUT)
     num = c["num"]
+    import clips as clips_mod
+    for sub in ("100GFRNT", "100GBACK"):                # 同一個編號以前修過的先清掉（不然舊的章節會被接進來）
+        d_ = os.path.join(base, sub)
+        try:
+            for n_ in os.listdir(d_):
+                m_ = clips_mod.VIDEO_RE.match(n_.upper())
+                if m_ and m_.group(3) == num:
+                    os.remove(os.path.join(d_, n_))
+        except OSError:
+            pass
     # 好區段（整支時間）→ 每一章裡的好區段
     pieces, off = [], 0.0
     for i, d in enumerate(durs):
@@ -342,3 +352,28 @@ def start(action: str, ids: list) -> dict:
 def stop() -> dict:
     _S["stop"] = True
     return {"ok": True, "message": "會在目前這個檔做完後停止"}
+
+
+def auto(c: dict) -> dict | None:
+    """轉檔失敗後的重試用：找出壞的地方、剪掉，回傳「修好的片段」（跟 clips.scan 一樣的格式）；修不了 → None.
+    修好的檔放在素材資料夾裡的 repaired（跟修復專區一樣），原始檔不動."""
+    import clips as clips_mod
+    import srcrec
+    top = srcrec.top_of_clip(c)
+    if not top or not c.get("complete"):
+        return None
+    r = analyse_one(c)
+    if r.get("state") != "fixable":
+        core.log(f"repair auto GP{c.get('num')}: {r.get('msg')}", "job_log.txt")
+        return None
+    base = os.path.join(top, OUT)
+    r = fix_one(c, base)
+    if r.get("state") != "fixed":
+        return None
+    cs = [x for x in clips_mod.scan(base) if x.get("kind") == "video" and x.get("num") == c.get("num")]
+    if not cs or not cs[0].get("complete"):
+        return None
+    out = cs[0]
+    out["repair_msg"] = r.get("msg", "")
+    out["repair_cut"] = round(float(r.get("dur") or 0) - sum(b - a for a, b in r.get("good") or []), 1)
+    return out

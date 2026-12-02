@@ -858,6 +858,8 @@ class JobQueue:
                 # should not stop the night - try again later, finished parts are kept
                 job.retries = getattr(job, "retries", 0) + 1
                 delay = 30 if job.retries == 1 else 120
+                if job.retries == 1 and job.clip.get("kind", "video") == "video" and core.cfg("retry_repair") is not False:
+                    job.repair_try = True             # 🩹 第一次重試：先找出壞掉的地方剪掉再轉
                 job.not_before = time.time() + delay
                 job.status = "queued"
                 job.message = f"⚠ 失敗：{str(e)[:160]}（{delay} 秒後自動重試，第 {job.retries}/{n_max} 次）"
@@ -1170,6 +1172,23 @@ def run_video(job: Job):
     if preset.get("stereo"):
         opts = {**opts, "spatial_audio": False}
     import staging
+    if getattr(job, "repair_try", False):            # 🩹 上次失敗：先看是不是素材有壞掉的地方，剪掉再轉
+        job.repair_try = False
+        job.message = "🩹 上次失敗：把前後鏡頭完整讀一遍，找壞掉的地方（會花幾分鐘）…"
+        try:
+            import repair
+            rc_ = repair.auto(clip)
+        except Exception as e_:
+            rc_ = None
+            core.log(f"repair auto: {e_}", "job_log.txt")
+        if rc_:
+            job.repaired_clip = rc_
+            core.log(f"JOB {job.id}: 🩹 用修好的素材重轉：{rc_.get('repair_msg', '')}", "job_log.txt")
+        else:
+            core.log(f"JOB {job.id}: 🩹 找不到可以剪掉的壞處（或修不了），照原本的素材重試", "job_log.txt")
+    if getattr(job, "repaired_clip", None):
+        job.clip_orig = clip
+        clip = job.repaired_clip
     src_clip = clip
     clip = staging.use(job, clip)                 # footage copied to the SSD relay (when set)
     job.t_prep0, job.t_fin0, job.est = time.time(), None, None     # 整體進度: preparation starts now
@@ -1536,8 +1555,8 @@ def run_video(job: Job):
                             run_end += 1
                         n_run = min(count, (run_end + 1) * seg) - k * seg
                         first = start + k * seg * step
-                        rf = media.FrameReader(tf, first, n_run, raw=use_gpu, step=step)
-                        rb = media.FrameReader(tb, first + off, n_run, raw=use_gpu, step=step)
+                        rf = media.FrameReader(tf, first, n_run, raw=use_gpu, step=step, ring=use_gpu)
+                        rb = media.FrameReader(tb, first + off, n_run, raw=use_gpu, step=step, ring=use_gpu)
                         rf.start(), rb.start()
                         last[0] = time.time()
                     prev = k
@@ -1661,7 +1680,8 @@ def run_video(job: Job):
                                        "fps": written / max(el_, 1e-6), "workers": n_workers, "t": time.time()}
                         core.log(f"⏱ #{job.id} 第 {k + 1}/{n_parts} 段：{written} 格 {el_:.1f} 秒（{written / max(el_, 1e-6):.1f} 格/秒）"
                                  f"｜讀原檔 {tm_['read']:.1f}、拼接 {tm_['gpu']:.1f}、等編碼 {tm_['put']:.1f}、"
-                                 f"其他 {max(0.0, el_ - tm_['read'] - tm_['gpu'] - tm_['put']):.1f} 秒｜同時 {n_workers} 段", "job_log.txt")
+                                 f"其他 {max(0.0, el_ - tm_['read'] - tm_['gpu'] - tm_['put']):.1f} 秒｜同時 {n_workers} 段"
+                                 f"｜讀管線每張 {(rf.n_reads / max(1, rf.n_frames)) if rf else 0:.0f} 次", "job_log.txt")
                     except Exception:
                         pass
                     with lock:
@@ -1789,9 +1809,11 @@ def run_video(job: Job):
         core.log(f"history record failed: {e}", "job_log.txt")
     try:                                                   # 🤝 共用轉檔紀錄（素材資料夾裡，別台電腦也看得到）
         import srcrec
-        srcrec.mark(src_clip, out)
+        srcrec.mark(getattr(job, "clip_orig", None) or src_clip, out)
     except Exception as e:
         core.log(f"srcrec: {e}", "job_log.txt")
     sa = "，" + (audio_desc if audio_file else ("⚠ 無聲音" if speed == 1.0 and opts.get("audio", True) else "無聲音"))
     sp = "" if speed == 1.0 else (f"，{speed:g}x 縮時" if speed > 1 else f"，{speed:g}x 慢動作")
     job.message = f"完成：{info['duration']:.1f} 秒{sp}，{ow}×{oh}{sa}，{where}，{core.fmt_bytes(out_size_)}，用時 {core.fmt_dur(el)}{moving}{spare_note}"
+    if getattr(job, "repaired_clip", None):
+        job.message += f"，🩹 素材有壞掉的地方，剪掉了約 {job.repaired_clip.get('repair_cut', 0):.0f} 秒"

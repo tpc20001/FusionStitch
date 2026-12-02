@@ -876,8 +876,10 @@ def why_not_full(d: dict, g: dict, drives: list, q) -> list:
         import hsbridge
         hd = hsbridge.decide()
         cap = hd.get("cpu_cap")
-        if cap is not None and float(cap) < 99:
+        if cap is not None and float(cap) < 80:
             out.append({"lv": "warn", "t": f"🤝 效能分配限制：現在只讓 FusionStitch 用 {float(cap):.0f}%（{hd.get('why', '')}）。右上角 Lv 按一下可以調「最多用到」。"})
+        elif cap is not None and float(cap) < 99:
+            out.append({"lv": "info", "t": f"🤝 上限設在 {float(cap):.0f}%：只是讓轉檔每分鐘多休息約 {100 - float(cap):.0f}%，不是現在只跑一半的原因（原因看下面）。"})
     except Exception:
         pass
     if mt and mu / mt > 0.9:

@@ -79,6 +79,9 @@ def timeline(files: list[str]) -> Timeline:
     return tl
 
 
+FAST_PIPE = os.environ.get("FS_FAST_PIPE", "1") != "0"
+
+
 class FrameReader(threading.Thread):
     """Decodes `count` frames starting at global frame `start` across chapters.
 
@@ -89,7 +92,7 @@ class FrameReader(threading.Thread):
     """
 
     def __init__(self, tl: Timeline, start: int, count: int | None = None, raw=True,
-                 scale: tuple[int, int] | None = None, gpu=True, qsize=4, step: int = 1):
+                 scale: tuple[int, int] | None = None, gpu=True, qsize=4, step: int = 1, ring: bool = False):
         super().__init__(daemon=True)
         self.tl, self.start_frame, self.raw, self.scale, self.gpu = tl, start, raw, scale, gpu
         self.step = max(1, int(step))
@@ -98,6 +101,11 @@ class FrameReader(threading.Thread):
         self.w, self.h = scale or (tl.width, tl.height)
         self.size = self.w * self.h * 3 // 2
         self.q: queue.Queue = queue.Queue(maxsize=qsize)
+        # 畫面緩衝輪流用（不用每張都配 12 MB 新記憶體再清成 0）：佇列裡最多 qsize 張＋拿走在用的＋正在讀的
+        self._ring = [bytearray(self.size) for _ in range(qsize + 3)] if ring and FAST_PIPE and self.raw else None
+        self._ri = 0
+        self.n_reads = 0
+        self.n_frames = 0
         self.stop_flag = False
         self.proc: subprocess.Popen | None = None
         self.error: str | None = None
@@ -124,6 +132,10 @@ class FrameReader(threading.Thread):
             cmd += ["-vf", ",".join(vf)]
         if self.step > 1:
             cmd += ["-fps_mode", "passthrough"]
+        if FAST_PIPE:
+            # 一張畫面一次寫進管線（不是每 32 KB 寫一次）：Python 這邊讀一張只要醒來幾次，
+            # 不用為了一張 4K 畫面搶幾百次 GIL（讀原檔的執行緒和拼接、畫面搶同一把鎖）
+            cmd += ["-avioflags", "direct"]
         cmd += ["-f", "rawvideo", "-pix_fmt", "nv12" if self.raw else "yuv420p", "-"]
         return cmd
 
@@ -163,13 +175,19 @@ class FrameReader(threading.Thread):
                                              stdin=subprocess.DEVNULL, creationflags=ff.NO_WINDOW, bufsize=0)
                 got_chapter = 0
                 while got_chapter < take and not self.stop_flag:
-                    buf = bytearray(self.size)
+                    if self._ring is not None:
+                        buf = self._ring[self._ri % len(self._ring)]
+                        self._ri += 1
+                    else:
+                        buf = bytearray(self.size)
                     view, got = memoryview(buf), 0
                     while got < self.size:
                         n = self.proc.stdout.readinto(view[got:])
                         if not n:
                             break
                         got += n
+                        self.n_reads += 1
+                    self.n_frames += 1
                     if got < self.size:
                         break
                     if first is None:
