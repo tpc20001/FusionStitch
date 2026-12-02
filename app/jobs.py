@@ -1591,7 +1591,8 @@ def run_video(job: Job):
                                    "fps": written / max(el_, 1e-6), "workers": n_workers, "t": time.time()}
                     core.log(f"⏱ #{job.id} 第 {k + 1}/{n_parts} 段：{written} 格 {el_:.1f} 秒（{written / max(el_, 1e-6):.1f} 格/秒）"
                              f"｜讀原檔 {tm_['read']:.1f}、拼接 {tm_['gpu']:.1f}、等編碼 {tm_['put']:.1f}、"
-                             f"其他 {max(0.0, el_ - tm_['read'] - tm_['gpu'] - tm_['put']):.1f} 秒｜同時 {n_workers} 段"
+                             f"其他 {max(0.0, tm_.get('loop', el_) - tm_['read'] - tm_['gpu'] - tm_['put']):.1f} 秒"
+                             f"、壓縮器收尾 {max(0.0, el_ - tm_.get('loop', el_)):.1f} 秒（背景，不擋下一段）｜同時 {n_workers} 段"
                              f"｜讀管線每張 {(rf.n_reads / max(1, rf.n_frames)) if rf else 0:.0f} 次", "job_log.txt")
                 except Exception:
                     pass
@@ -1768,6 +1769,7 @@ def run_video(job: Job):
                                 n_out += 1
                                 w.put(buf, job)
                     finally:
+                        tm_["loop"] = time.time() - tm_["t0"]      # 最後一格送出去的時間（之後是壓縮器收尾，背景等）
                         try:
                             w.q.put(None, timeout=5)
                         except queue.Full:
