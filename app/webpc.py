@@ -964,6 +964,16 @@ def why_not_full(d: dict, g: dict, drives: list, q) -> list:
         out.append({"lv": "ok", "t": f"🧩 拼接（GPU 3D）已經滿了（{gu:.0f}%）：顯示卡算拼接到頂了。"})
     if de >= 90:
         out.append({"lv": "ok", "t": f"📼 NVDEC 解碼器已經滿了（{de:.0f}%）：讀原始影片到頂了。"})
+    if cpu >= 85:
+        try:
+            import perfprobe
+            cs = perfprobe.cpu_split("web")
+            if cs:
+                out.append({"lv": "warn" if cpu >= 95 else "info",
+                            "t": f"🧮 CPU 快滿了（{cpu:.0f}%），分給：{cs}。CPU 滿的時候顯示卡、NVENC 也會跟著等，"
+                                 "「電腦上其他程式」很多就關掉它們；「解碼／壓縮」多是 ffmpeg 搬畫面，本來就要。"})
+        except Exception:
+            pass
     try:
         import perfprobe
         sm = perfprobe.summary()

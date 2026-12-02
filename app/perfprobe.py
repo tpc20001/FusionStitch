@@ -153,7 +153,7 @@ def summary() -> dict:
 _CP: dict = {}
 
 
-def cpu_split() -> str:
+def cpu_split(tag: str = "log") -> str:
     """最近一段時間 CPU 被誰吃掉：程式本身（Python）、壓縮、解碼、其他 ffmpeg、電腦上其他程式.
     自己記 cpu_times 差（不碰效能視窗用的計數）."""
     try:
@@ -178,8 +178,10 @@ def cpu_split() -> str:
                 continue
         tot = psutil.cpu_times()
         cur["all"] = sum(tot) - tot.idle
-        prev = _CP.get("prev")
-        _CP["prev"] = (now, cur, roles)
+        prev = _CP.get(tag)
+        if prev and now - prev[0] < 4 and _CP.get(tag + "_s"):     # 太短的區間不準：回上一次的
+            return _CP[tag + "_s"]
+        _CP[tag] = (now, cur, roles)
         if not prev:
             return ""
         t0, p0, _r0 = prev
@@ -194,6 +196,7 @@ def cpu_split() -> str:
         parts = [f"整台 {allc / dt * 100:.0f}%", f"程式本身 {py / dt * 100:.0f}%"]
         parts += [f"{g} {v / dt * 100:.0f}%" for g, v in sorted(agg.items(), key=lambda x: -x[1])]
         parts.append(f"電腦上其他程式 {rest / dt * 100:.0f}%")
-        return "、".join(parts)
+        _CP[tag + "_s"] = "、".join(parts)
+        return _CP[tag + "_s"]
     except Exception:
         return ""
