@@ -1656,6 +1656,7 @@ def run_video(job: Job):
                         first = start + k * seg * step
                         rf = media.FrameReader(tf, first, n_run, raw=use_gpu, step=step, ring=use_gpu)
                         rb = media.FrameReader(tb, first + off, n_run, raw=use_gpu, step=step, ring=use_gpu)
+                        media.check_conversion(rf)
                         rf.start(), rb.start()
                         last[0] = time.time()
                     prev = k

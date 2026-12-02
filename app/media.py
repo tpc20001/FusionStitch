@@ -594,3 +594,35 @@ def build_spatial_audio(tl: Timeline, start_frame: int, count: int, out_path: st
             os.remove(pcm)
         except OSError:
             pass
+
+
+_ASC = {"done": False}
+
+
+def check_conversion(reader) -> None:
+    """🔎 一次（每次開程式）：用跟轉檔一樣的解碼指令解 3 張，看 FFmpeg 有沒有偷偷在 CPU 上多做格式轉換（auto_scale），寫進 LOG."""
+    if _ASC["done"]:
+        return
+    _ASC["done"] = True
+
+    def go():
+        try:
+            import core
+            cmd = reader._cmd(reader.tl.files[0], 0, 3)
+            i = cmd.index("-loglevel")
+            cmd[i + 1] = "debug"
+            out = cmd.index("-f", len(cmd) - 6)
+            cmd[out + 1] = "null"                    # 一樣要 nv12（-pix_fmt 留著），只是不寫出來
+            r = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=ff.NO_WINDOW)
+            err = r.stderr.decode(errors="replace")
+            conv = [ln.strip()[-160:] for ln in err.splitlines() if "auto_scale" in ln and "->" in ln]
+            src = next((ln.strip()[-160:] for ln in err.splitlines() if "Stream #0:0" in ln and "Video" in ln), "")
+            core.log("🔎 解碼格式檢查：" + (f"有多做一次 CPU 轉換 {conv[0]}" if conv else "沒有多做轉換 ✓")
+                     + (f"｜來源 {src}" if src else ""), "job_log.txt")
+        except Exception as e:
+            try:
+                import core
+                core.log(f"🔎 解碼格式檢查失敗：{e}", "job_log.txt")
+            except Exception:
+                pass
+    threading.Thread(target=go, daemon=True, name="fs-convcheck").start()
