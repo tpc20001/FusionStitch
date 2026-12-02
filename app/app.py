@@ -2779,9 +2779,20 @@ class QueuePage(QWidget):
             for r, jid in enumerate(ids):
                 if jid in sel:
                     self.table.selectRow(r)
+        sigs = getattr(self, "_row_sig", {})
+        if ids != getattr(self, "_row_ids", None):
+            sigs = {}
+            self._row_ids = list(ids)
+        near_ = {x.id for x in [y for y in js if y.status == "queued"][:3]}     # 接下來幾支可能在複製素材：照常更新
         for r, j in enumerate(js):
-            stxt = self.STATUS.get(j.status, j.status)
             nb = getattr(j, "not_before", 0) or 0
+            # 沒變的列（排隊中、已完成的大多數）不用每秒重寫：幾百列每秒都重寫，畫面會變慢
+            sig_ = (j.status, j.title, j.output, j.message if j.status != "running" else "",
+                    int(nb - time.time()) if nb > time.time() else 0, getattr(j, "retries", 0))
+            if j.status != "running" and j.id not in near_ and sigs.get(j.id) == sig_:
+                continue
+            sigs[j.id] = sig_
+            stxt = self.STATUS.get(j.status, j.status)
             if j.status == "queued" and nb > time.time():
                 stxt = (f"⏳ {int(nb - time.time())} 秒後自動繼續" if getattr(j, "hold", False)
                         else f"⚠ {int(nb - time.time())} 秒後重試")
@@ -2815,6 +2826,7 @@ class QueuePage(QWidget):
                         continue
                     it.setForeground(TC("ok") if j.status == "done" else TC("err") if j.status == "error"
                                      else TC("accent") if j.status == "running" else TC("warn") if j.status == "paused" else TC("text"))
+        self._row_sig = sigs
         if hasattr(self, "pace_now"):
             self._pace_ui()
         if getattr(self, "batch_panel", None) is not None:
