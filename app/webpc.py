@@ -1425,7 +1425,24 @@ def _all_finish(js, history):
     return {"at": max(ts), "n": len(js), "partial": len(ts) < len(js)}
 
 
+_CX = {"k": None, "t": 0.0, "v": None}
+
+
 def clip_extras(ids: list, preset: str | None, out_dir: str | None = None) -> dict:
+    """（同一個資料夾、同一批影片 8 秒內重用：手機每 3 秒問一次，幾百支每次都算會跟轉檔搶 CPU）
+    還在做預覽圖的時候 2 秒就重算，畫面才會跟著出現."""
+    k = (tuple(ids), preset, out_dir)
+    v = _CX["v"]
+    if v is not None and _CX["k"] == k:
+        busy = any(r.get("pair") not in ("ok", "bad", "fail", "failed") for r in v["clips"].values())
+        if time.time() - _CX["t"] < (2.0 if busy else 8.0):
+            return v
+    v = _clip_extras(ids, preset, out_dir)
+    _CX.update(k=k, t=time.time(), v=v)
+    return v
+
+
+def _clip_extras(ids: list, preset: str | None, out_dir: str | None = None) -> dict:
     """Per clip: picture state, problem, original size, expected output size and ✓ converted before."""
     import donemark
     import framepair
