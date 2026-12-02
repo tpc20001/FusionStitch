@@ -770,8 +770,22 @@ class GPUStitcher:
             if k in self.prog:
                 self.prog[k].value = v
 
+    def _same(self, key, val) -> bool:
+        """同一個值上一格已經送過顯示卡了 → 不用再送（每格參數常常好幾格都一樣；省 GL 呼叫和搶鎖）."""
+        try:
+            sig = val.tobytes() if isinstance(val, np.ndarray) else repr(val)
+        except Exception:
+            return False
+        memo = self.__dict__.setdefault("_memo", {})
+        if memo.get(key) == sig:
+            return True
+        memo[key] = sig
+        return False
+
     def set_view(self, v: dict):
         """Per-frame virtual camera for planet / flat output (keyframed reframing)."""
+        if self._same("view", sorted(v.items())):
+            return
         import camerapath
         kind = self.spec.get("type")
         V = camerapath.view_matrix(kind, v)
@@ -785,6 +799,8 @@ class GPUStitcher:
     def set_lens_color(self, front6, back6):
         """Per-frame lens colour match (colour track)."""
         self._lens_colors = (list(front6), list(back6))
+        if self._same("lc", (tuple(float(x) for x in front6[:6]), tuple(float(x) for x in back6[:6]))):
+            return
         with self._c():
             for c, (na, nb) in ((front6, ("uCfA", "uCfB")), (back6, ("uCbA", "uCbB"))):
                 if na in self.prog:
@@ -794,6 +810,8 @@ class GPUStitcher:
     def set_lens_tone(self, tables):
         """Per-frame 原廠鏡頭曝光: (2, 256) gain by brightness for the front / back lens, or None."""
         self._lens_tone = None if tables is None else np.ascontiguousarray(tables, np.float32)
+        if self._same("lt", self._lens_tone if self._lens_tone is not None else None):
+            return
         with self._c():
             if self._lens_tone is not None:
                 self.lt_tex.write(self._lens_tone.tobytes())
@@ -805,12 +823,16 @@ class GPUStitcher:
         if self._gA is None or "gA" not in self.prog:
             return
         a = self._gA
+        if self._same("ev", float(ev)):
+            return
         with self._c():
             self.prog["gA"].value = (a[0] + float(ev), a[1], a[2], a[3])
 
     def set_omega(self, omega, readout_s: float):
         """Per-frame rolling-shutter correction (dynamic mode only): angular velocity (rad/s,
         camera frame) and sensor readout time in seconds (0 = off)."""
+        if self._same("om", (tuple(float(x) for x in omega), float(readout_s))):
+            return
         with self._c():
             if "uOmega" in self.prog:
                 self.prog["uOmega"].value = tuple(float(x) for x in omega)
@@ -818,6 +840,8 @@ class GPUStitcher:
 
     def set_rotation(self, S):
         """Per-frame stabilisation S (view -> camera), dynamic mode only."""
+        if self._same("rot", None if S is None else np.asarray(S, np.float64)):
+            return
         p = dict(self.params)
         p["_stab"] = None if S is None else S
         with self._c():
