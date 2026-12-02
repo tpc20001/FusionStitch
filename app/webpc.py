@@ -1043,6 +1043,9 @@ def why_not_full(d: dict, g: dict, drives: list, q) -> list:
                     "把原始畫面送進顯示卡": "原始畫面送進顯示卡太慢（記憶體→顯示卡的頻寬）",
                     "等原始影片解碼": "解碼跟不上（NVDEC 或硬碟）",
                     "等壓縮器收畫面": "NVENC 壓縮跟不上"}.get(top[0])
+            if hint and top[0] == "等壓縮器收畫面" and en < 80:
+                hint = (f"在等壓縮器，可是 NVENC 只用了 {en:.0f}%：卡的不是顯示卡的壓縮晶片，是壓縮器那個 ffmpeg 收畫面／寫檔慢"
+                        "（CPU 太忙，或成品寫到的硬碟慢）。看上面 🧮 CPU 分給誰。")
             if hint:
                 out.append({"lv": "warn" if top[1] > 40 else "info", "t": f"👉 {hint}"})
     except Exception:

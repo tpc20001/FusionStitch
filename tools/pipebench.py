@@ -143,3 +143,35 @@ for label, pre in (("plain", []), ("direct", ["-avioflags", "direct"]), ("direct
         print(f"PIPEBENCH encin {label}: {time.time() - t:.2f}s, ffmpeg cpu ~{cpu:.2f}s, rc={p.returncode}")
     except Exception as e:
         print(f"PIPEBENCH encin {label}: error {e}")
+
+# 輸出加色彩標記（-colorspace bt709 …）時，新版 ffmpeg 會不會偷偷插一個 CPU 轉換（auto_scale）？
+# 壓縮器輸出 p010le 給 NVENC：用 rawvideo 代替 NVENC（雲端沒有 NVIDIA），看濾鏡圖
+TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+for label, pre, post in (("no tags", [], []), ("out tags", [], TAGS), ("in+out tags", TAGS, TAGS)):
+    c = [FF, "-hide_banner", "-v", "debug", "-nostdin", "-avioflags", "direct", *pre, "-f", "rawvideo", "-pix_fmt", "p010le",
+         "-s", f"{OW}x{OH}", "-r", "30", "-i", "-", "-c:v", "rawvideo", "-pix_fmt", "p010le", *post, "-f", "null", "-"]
+    try:
+        p = subprocess.Popen(c, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        t = time.time()
+        pp = psutil.Process(p.pid) if psutil else None
+        cpu = 0.0
+        import threading as _th
+        errb = []
+        _th.Thread(target=lambda: errb.append(p.stderr.read()), daemon=True).start()
+        for _ in range(NN):
+            p.stdin.write(fb)
+            if pp:
+                try:
+                    ct = pp.cpu_times()
+                    cpu = ct.user + ct.system
+                except Exception:
+                    pass
+        p.stdin.close()
+        p.wait()
+        time.sleep(0.3)
+        err = (errb[0] if errb else b"").decode(errors="replace")
+        conv = [ln.strip()[-140:] for ln in err.splitlines() if "auto_scale" in ln and "->" in ln]
+        print(f"PIPEBENCH colortags {label}: {time.time() - t:.2f}s, ffmpeg cpu ~{cpu:.2f}s, rc={p.returncode}, "
+              f"auto_scale={'YES ' + conv[0] if conv else 'no'}")
+    except Exception as e:
+        print(f"PIPEBENCH colortags {label}: error {e}")
