@@ -27,14 +27,15 @@ def _frames(clip: dict, times: list[float], params: dict):
         return [(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), cv2.cvtColor(b, cv2.COLOR_BGR2GRAY))]
     tf, tb = media.timeline(clip["front"]), media.timeline(clip["back"])
     off = int(round(params.get("back_offset", 0) * tf.fps))
-    out = []
+    idx = []
     for t in times:
         fi = max(0, min(tf.total_frames - 1, int(round(t * tf.fps))))
-        bi = max(0, min(tb.total_frames - 1, fi + off))
-        fy = media.read_frame(tf, fi)[0].copy()
-        by = media.read_frame(tb, bi)[0].copy()
-        out.append((fy, by))
-    return out
+        idx.append((fi, max(0, min(tb.total_frames - 1, fi + off))))
+    # ⚡ 前後鏡頭、各時間點同時讀（每張都要開一次 FFmpeg＋顯示卡解碼器，一張一張等很慢）
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4, thread_name_prefix="fs-alignread") as ex:
+        fs = [(ex.submit(media.read_frame, tf, fi), ex.submit(media.read_frame, tb, bi)) for fi, bi in idx]
+        return [(a.result()[0].copy(), b.result()[0].copy()) for a, b in fs]
 
 
 def _sample(img, px, py):

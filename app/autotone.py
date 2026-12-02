@@ -35,10 +35,16 @@ def sample_pixels(clip: dict, params: dict, n_frames: int = 9, n_px: int = 60000
     out = []
     kind = clip.get("kind", "video")
     idx = [0] if kind == "photo" else [int(tf.total_frames * (0.06 + 0.88 * k / max(1, n_frames - 1))) for k in range(n_frames)]
+    # ⚡ 先把要的畫面同時叫解碼器去讀（每張都要開一次 FFmpeg），算的順序不變，結果一模一樣
+    from concurrent.futures import ThreadPoolExecutor
+    ex = ThreadPoolExecutor(4, thread_name_prefix="fs-toneread")
+    futs = [(ex.submit(media.read_frame, tf, fi, scale=(sw, sh)),
+             ex.submit(media.read_frame, tb, max(0, min(tb.total_frames - 1, fi + off)), scale=(sw, sh))) for fi in idx]
+    ex.shutdown(wait=False)
     for k, fi in enumerate(idx):
         try:
-            fr = media.read_frame(tf, fi, scale=(sw, sh))
-            bk = media.read_frame(tb, max(0, min(tb.total_frames - 1, fi + off)), scale=(sw, sh))
+            fr = futs[k][0].result()
+            bk = futs[k][1].result()
         except Exception:
             continue
         rgb = np.clip(jobs.stitch_rgb(fr, bk, maps, P, full), 0, 1)[: int(512 * 0.8)]
