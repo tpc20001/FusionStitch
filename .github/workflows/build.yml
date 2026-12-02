@@ -123,6 +123,12 @@ jobs:
           Get-ChildItem work/ffx -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination work/ffmpeg
           & work/ffmpeg/ffmpeg.exe -hide_banner -version | Select-Object -First 1
           & work/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|qsv|amf"
+      - name: 程式碼檢查 pyflakes（只印結果）
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check -q pyflakes
+          python -m pyflakes app 2>&1 | Select-String -NotMatch "imported but unused|unable to detect undefined|redefinition of unused|is assigned to but never used|f-string is missing placeholders" | ForEach-Object { "PYFLAKES $_" }
       - name: 量讀畫面的管線（只印結果）
         continue-on-error: true
         shell: pwsh
