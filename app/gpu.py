@@ -584,8 +584,17 @@ class GPUStitcher:
         self.frame_bytes = self.y_bytes * 3 // 2
         self.out = bytearray(self.frame_bytes)
         # two pixel-pack buffers: GPU renders frame N while the CPU collects N-1
-        self.pbos = [ctx.buffer(reserve=self.frame_bytes) for _ in range(2)]
+        # ⚡ 幾張畫面同時在顯示卡上排隊（2＝原本的做法：畫第 N 張時拿第 N-1 張）。3＝多一張緩衝，
+        #   兩條同時轉、顯示卡忙不過來時，CPU 不用每張都停下來等（設定 gl_depth；出錯會自動退回 2）
+        try:
+            import core as _core
+            d_ = int(_os.environ.get("FS_PBO_DEPTH") or _core.cfg("gl_depth") or 3)
+        except Exception:
+            d_ = 2
+        self.depth = max(2, min(4, d_))
+        self.pbos = [ctx.buffer(reserve=self.frame_bytes) for _ in range(self.depth)]
         self.n = 0
+        self.done = 0
         self.raw = None
         self._raw_new = True                     # first frame: check that the direct calls really work
         if RAW_GL:
@@ -925,32 +934,39 @@ class GPUStitcher:
     def push(self, front, back, dst: bytearray) -> bool:
         """Pipelined: start frame N on the GPU, then copy frame N-1 into dst.
         Returns False for the very first call (nothing finished yet)."""
+        D = self.depth
         with self.ctx:
-            got = self.n > 0
+            got = False
             if self._sg_pool is None:
                 # Draw first (with the seam measurement, in this thread): the GPU works on frame N
-                # while N-1 is copied out.
-                self._render_now(front, back, self.pbos[self.n % 2])
-                if got:
-                    self._collect(self.pbos[(self.n - 1) % 2], dst)
+                # while the oldest finished one (N-D+1) is copied out.
+                self._render_now(front, back, self.pbos[self.n % D])
+                self.n += 1
+                if self.n - self.done > D - 1:
+                    self._collect(self.pbos[self.done % D], dst)
+                    self.done += 1
+                    got = True
             else:
                 # FS_SEAM_THREAD=1 (experiment): the measurement of frame N starts first, in the helper
-                # thread, and runs while this thread waits for the GPU and copies frame N-1 out; frame
-                # N is uploaded and drawn after that, when its tables are there.
+                # thread, and runs while this thread waits for the GPU and copies the oldest frame out;
+                # frame N is uploaded and drawn after that, when its tables are there.
                 tables = self._seam_start(front, back)
-                if got:
-                    self._collect(self.pbos[(self.n - 1) % 2], dst)
-                self._render_now(front, back, self.pbos[self.n % 2], tables)
-            self.n += 1
+                if self.n - self.done >= D - 1:
+                    self._collect(self.pbos[self.done % D], dst)
+                    self.done += 1
+                    got = True
+                self._render_now(front, back, self.pbos[self.n % D], tables)
+                self.n += 1
         return got
 
     def flush(self, dst: bytearray) -> bool:
-        """Copy out the last frame still on the GPU."""
-        if self.n == 0:
+        """Copy out the oldest frame still on the GPU (call until it returns False)."""
+        if self.done >= self.n:
+            self.n = self.done = 0
             return False
         with self.ctx:
-            self._collect(self.pbos[(self.n - 1) % 2], dst)
-        self.n = 0
+            self._collect(self.pbos[self.done % self.depth], dst)
+        self.done += 1
         return True
 
     def stitch(self, front, back) -> bytearray:

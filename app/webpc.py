@@ -80,11 +80,11 @@ def library() -> dict:
         outs, sizes = [], {}
         try:
             outs = [p for p in lib.outputs(c)[0] if p.lower().endswith(".mp4")]
+            import fscache
             for p in outs:
-                try:
-                    sizes[os.path.basename(p)] = os.path.getsize(p)
-                except OSError:
-                    pass
+                sz_ = fscache.size(p)                  # 30 秒內不再去問硬碟
+                if sz_ is not None:
+                    sizes[os.path.basename(p)] = sz_
         except Exception:
             pass
         est = 0.0

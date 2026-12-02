@@ -855,7 +855,11 @@ class JobQueue:
             _remove_parts(job.output)
         except Exception as e:
             job.status, job.message = "error", str(e)
-            core.log(f"JOB {job.id} {job.output} FAILED\n{traceback.format_exc()}", "job_log.txt")
+            tb_ = traceback.format_exc()
+            core.log(f"JOB {job.id} {job.output} FAILED\n{tb_}", "job_log.txt")
+            if "gpu.py" in tb_ and core.cfg("gl_depth") is None:   # ⚡ 新的 3 張緩衝出問題：退回原本的 2 張
+                core.set_cfg("gl_depth", 2)
+                core.log("gl_depth → 2（顯示卡緩衝退回原本的做法）", "job_log.txt")
             n_max = int(core.cfg("auto_retry", 2) or 0)
             if getattr(job, "retries", 0) < n_max and not job.cancel:
                 # unattended runs: a passing problem (driver hiccup, file briefly locked, disk woke up)
@@ -1709,9 +1713,11 @@ def run_video(job: Job):
                             written += 1
                             frame_done(k)
                         if use_gpu:
-                            buf = ring[n_out % len(ring)]
-                            n_out += 1
-                            if gs.flush(buf):
+                            while True:                            # 顯示卡上還在排隊的幾張都拿出來
+                                buf = ring[n_out % len(ring)]
+                                if not gs.flush(buf):
+                                    break
+                                n_out += 1
                                 w.put(buf, job)
                     finally:
                         try:
