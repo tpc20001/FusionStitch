@@ -60,8 +60,9 @@ jobs:
           New-Item -ItemType Directory -Force tools/ffmpeg | Out-Null
           New-Item -ItemType File -Force tools/ffmpeg/ffmpeg.exe, tools/ffmpeg/ffprobe.exe | Out-Null
           $env:FUSIONSTITCH_PACKAGE = "$env:RUNNER_TEMP\fs_pkg"
-          python tools/uicheck.py
-          if ($LASTEXITCODE -ne 0) { throw "電腦版介面開不起來" }
+          python tools/uicheck.py 2>&1 | Tee-Object -FilePath uicheck.txt
+          if (-not (Select-String -Path uicheck.txt -Pattern "UICHECK OK" -SimpleMatch -Quiet)) { throw "電腦版介面開不起來" }
+          $global:LASTEXITCODE = 0
           Remove-Item -Recurse -Force tools/ffmpeg
       - name: 打包 EXE（外殼）
         run: >

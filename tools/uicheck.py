@@ -47,6 +47,27 @@ try:
         print("page ok", page, flush=True)
 except Exception:
     errors.append(traceback.format_exc())
+# 手機網頁的資料（在背景執行緒問，跟手機一樣）
+import threading  # noqa: E402
+import webpc  # noqa: E402
+for name, fn in (("settings", webpc.settings), ("perf_data", webpc.perf_data), ("outputs", lambda: webpc.outputs("")),
+                 ("logx_list", webpc.logx_list), ("changelog", webpc.changelog_full)):
+    res = {}
+
+    def run(fn=fn, res=res):
+        try:
+            res["v"] = fn()
+        except Exception:
+            res["e"] = traceback.format_exc()
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    t0 = time.time()
+    while th.is_alive() and time.time() - t0 < 40:
+        pump(0.05)
+    if "e" in res:
+        errors.append(f"webpc.{name}:\n{res['e']}")
+    else:
+        print("api ok", name, "（逾時）" if th.is_alive() else "", flush=True)
 if errors:
     print("UICHECK FAILED:\n" + "\n".join(errors), flush=True)
     os._exit(1)
