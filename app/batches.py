@@ -251,7 +251,19 @@ def _job_bytes(j, stats: dict) -> float:
         return src * 0.2
 
 
+_SUMC = {"t": 0.0, "v": None}
+
+
 def summary() -> dict:
+    """（1.5 秒內重用上次的：電腦版每秒、手機每 2.5 秒都在問，幾百支一起算很花時間）"""
+    if _SUMC["v"] is not None and time.time() - _SUMC["t"] < 1.5:
+        return _SUMC["v"]
+    v = _summary()
+    _SUMC.update(t=time.time(), v=v)
+    return v
+
+
+def _summary() -> dict:
     """Batches in queue order with progress, time left, expected size and the room left on
     their output drives."""
     import disks
