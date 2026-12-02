@@ -1154,6 +1154,14 @@ def _part_frames(path: str) -> int:
         return 0
 
 
+def _nvenc_limit(err: str):
+    """NVENC 同時開的壓縮器有上限（舊驅動 3 個）：撞到就把「收尾和下一段重疊」關掉（不重疊就不會多開）."""
+    if any(x in err for x in ("OpenEncodeSessionEx", "out of memory", "No capable devices", "incompatible client key")) \
+            and core.cfg("enc_overlap") is None:
+        core.set_cfg("enc_overlap", False)
+        core.log("enc_overlap → False（壓縮器同時開太多個，收尾改回不重疊）", "job_log.txt")
+
+
 def _live_grab(job, buf, ow: int, oh: int, bits: int):
     """📺 手機看正在轉的畫面：每 2.5 秒從剛拼好的畫面縮一張小的（約 960 寬）記著."""
     try:
@@ -1554,7 +1562,9 @@ def run_video(job: Job):
                 if job.cancel or job.pause or stop.is_set():
                     return
                 if rc != 0:
-                    raise RuntimeError("編碼失敗：" + b"".join(err_buf).decode(errors="replace")[-600:])
+                    et_ = b"".join(err_buf).decode(errors="replace")
+                    _nvenc_limit(et_)
+                    raise RuntimeError("編碼失敗：" + et_[-600:])
                 core.fsync_path(tmp)                # 斷電保護: a finished part is on the disk before it counts
                 os.replace(tmp, part_path(k))
                 try:
@@ -1754,7 +1764,10 @@ def run_video(job: Job):
                     if w.error:
                         enc.kill()
                         enc.wait()
-                        raise RuntimeError("編碼失敗：" + b"".join(err_buf).decode(errors="replace")[-600:])
+                        time.sleep(0.3)                     # (讓讀錯誤訊息的執行緒讀完)
+                        et_ = b"".join(err_buf).decode(errors="replace")
+                        _nvenc_limit(et_)
+                        raise RuntimeError("編碼失敗：" + et_[-600:])
                     if written == 0:
                         enc.wait()
                         tmp.unlink(missing_ok=True)
@@ -1765,6 +1778,8 @@ def run_video(job: Job):
                                               args=(enc, err_buf, tmp, k, written, dict(tm_), rf), name=f"part{k}")
                     fin_th.start()
                     pending.append(fin_th)
+                    if core.cfg("enc_overlap") is False:     # 這台顯示卡同時開兩個壓縮器會出錯：照舊等它收完
+                        fin_th.join()
             except _Stop:
                 pass
             except BaseException as e:            # Paused / Cancelled / DiskFull / errors: stop the others too
