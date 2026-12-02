@@ -17,9 +17,10 @@ import time
 
 import core
 
-KNOBS = [("depth", [2, 3]), ("seam_lock", [True, False]), ("seam_thread", [False, True]), ("gil", [2, 5])]
+KNOBS = [("depth", [2, 3]), ("seam_lock", [True, False]), ("seam_thread", [False, True]), ("gil", [2, 5]),
+         ("raw_upload", [False, True])]
 NAMES = {"depth": "顯示卡排隊張數", "seam_lock": "接縫表輪流算", "seam_thread": "接縫表另開執行緒",
-         "gil": "Python 換手間隔"}
+         "gil": "Python 換手間隔", "raw_upload": "原始畫面直接送顯示卡（不佔 Python 的鎖）"}
 WIN_FRAMES = 3600          # 一個時段約幾格（2 條 × 2 段 × 900 格）
 MIN_RUNS = 3
 GAIN = 1.03
@@ -36,6 +37,7 @@ def _state() -> dict:
     st = core.cfg("autotune") or {}
     st.setdefault("best", {"depth": 3, "seam_lock": True, "seam_thread": False})
     st["best"].setdefault("gil", 2)
+    st["best"].setdefault("raw_upload", False)
     st.setdefault("i", 0)
     st.setdefault("runs", {})
     st.setdefault("done", False)
