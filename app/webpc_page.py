@@ -522,6 +522,18 @@ ${row("s0","備用 1",cur.spares[0],"未設定")}${row("s1","備用 2",cur.spare
     if(clear){apply("");return;}
     const start=k==="dest"?(cur.dest||bs[0].dest_dir||""):(cur.spares[k==="s0"?0:1]||"");
     pickDir(k==="dest"?"成品資料夾":"備用資料夾"+(k==="s0"?" 1":" 2"),start,v=>apply(v));};}
+/* 不閃：重畫時，網址一樣的圖片沿用原本那一張（不重新載入、不會先變黑再亮） */
+function keepImgsBefore(host){const m={};host.querySelectorAll("img").forEach(i=>{const k=i.getAttribute("src");if(k&&i.complete&&i.naturalWidth)m[k]=i;});return m;}
+function keepImgsAfter(host,m){host.querySelectorAll("img").forEach(i=>{const o=m[i.getAttribute("src")];if(o&&o!==i){i.replaceWith(o);delete m[i.getAttribute("src")];}});}
+/* 📺 正在轉的影片：每 3 秒換成現在拼好的那一張，淡入蓋上去 */
+const LIVE={};let LIVET=0;
+function liveStart(){if(LIVET)return;LIVET=setInterval(()=>{const els=document.querySelectorAll(".hlive[data-live]");if(!els.length||document.hidden){if(!els.length){clearInterval(LIVET);LIVET=0;}return;}
+  els.forEach(el=>{const id=el.dataset.live,url=`/api/joblive?id=${id}&t=${Date.now()}`,im=new Image();
+    im.onload=()=>{if(!el.isConnected)return;LIVE[id]=url;const n=document.createElement("img");n.src=url;n.alt="";n.style.cssText="position:absolute;inset:0;opacity:0;transition:opacity .8s";
+      el.appendChild(n);requestAnimationFrame(()=>requestAnimationFrame(()=>{n.style.opacity=1;}));
+      setTimeout(()=>{if(!n.isConnected)return;el.querySelectorAll("img").forEach(x=>{if(x!==n)x.remove();});n.style.position="";n.style.inset="";n.style.transition="opacity .3s";
+        if(!el.querySelector(".hlv")){const e=document.createElement("em");e.className="hlv";e.textContent="● 即時畫面";el.appendChild(e);}},900);};
+    im.src=url;});},3000);}
 async function viewQueue(){const host=V();if(!S.q)host.innerHTML='<div class="empty">讀取中…</div>';
   if(!onView("queue"))return;
   let d;try{d=await J("/api/queue");}catch(e){if(!onView("queue"))return;if(!S.q)host.innerHTML=offline;later(viewQueue,3000);return;}if(!onView("queue"))return;S.q=d;if(!host.isConnected)return;
@@ -557,7 +569,8 @@ ${["running","queued","paused","error"].includes(j.status)?`<button class="pill"
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}@media(min-width:600px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(min-width:900px){.tiles{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .tile{position:relative;border:1px solid var(--line);border-radius:14px;background:#121a24;padding:0 0 7px;display:flex;flex-direction:column;gap:4px;overflow:hidden;transition:border-color .15s}
 .tile:hover{border-color:#2b6a9c}.tpw{position:relative}.tpic{aspect-ratio:2/1;background:#0a0f15 linear-gradient(90deg,#0d141c,#131c27,#0d141c);overflow:hidden}
-.tpic img,.hpic img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s}
+.tpic img,.hpic img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s}.hlive{position:relative}
+.hlv{position:absolute;left:6px;bottom:6px;font-style:normal;font-size:11px;font-weight:800;color:#fff;background:rgba(229,30,99,.85);border-radius:6px;padding:1px 6px}
 .tpw .tq{position:absolute;top:6px;left:6px;box-shadow:0 1px 4px rgba(0,0,0,.6)}.tdate{padding:2px 9px 0;font-size:13.5px;color:#c8d3df}.tdate b{color:#fff;font-size:16px;margin-left:2px}
 .tinfo{display:flex;justify-content:space-between;gap:6px;padding:0 9px;font-size:12px;color:var(--sub)}.tinfo b{color:#9fe3b8}.tile .tb{padding:0 9px}.tile .ta{padding:2px 7px 0}
 .hrow{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:10px;align-items:start}@media(max-width:640px){.hrow{grid-template-columns:1fr}}
@@ -596,7 +609,7 @@ ${withJobs?`<div class="btj">${L.map(j=>JC(j,b)).join("")}</div>`:""}</div>`;ret
   const qn={};let k=0;d.jobs.filter(j=>j.status==="queued").forEach(j=>qn[j.id]=++k);
   const fin=d.all_finish;
   let hero=`<div class="qhero"><div class="qhh"><b>🎬 正在轉檔</b>${fin?`<span class="qfin">⏱ 預計 <b>${fmtClk(fin.at)}</b> 全部完成 · 剩 ${fd(fin.at-Date.now()/1000)} · ${fin.n} 支</span>`:""}</div>`+
-   (RUN.length?RUN.map(j=>{const sh=SHOT(j);return `<div class="hrow">${PIC(j,"hpic")}<div class="hmain">${sh.d?`<div class="hshot">📅 ${esc(sh.d)} <b>${esc(sh.t)}</b> <span>GP${esc(j.num)}</span></div>`:""}${JC(j,bOf[j.id])}</div></div>`;}).join(""):`<div class="snote" style="margin:6px 2px">${WAIT.length?"準備中…":"沒有在轉的影片"}</div>`)+`</div>`;
+   (RUN.length?RUN.map(j=>{const sh=SHOT(j);return `<div class="hrow"><div class="hpic hlive" data-live="${j.id}"><img alt="" src="${LIVE[j.id]||"/api/jobpair?id="+j.id}" onload="this.style.opacity=1" onerror="qkImgErr(this)">${LIVE[j.id]?`<em class="hlv">● 即時畫面</em>`:""}</div><div class="hmain">${sh.d?`<div class="hshot">📅 ${esc(sh.d)} <b>${esc(sh.t)}</b> <span>GP${esc(j.num)}</span></div>`:""}${JC(j,bOf[j.id])}</div></div>`;}).join(""):`<div class="snote" style="margin:6px 2px">${WAIT.length?"準備中…":"沒有在轉的影片"}</div>`)+`</div>`;
   const TJ=j=>{const b=bOf[j.id],jf=b&&b.job_finish[j.id],js=b&&b.job_size[j.id],sh=SHOT(j);
     const st=j.status==="queued"?`<span class="tq">第 ${qn[j.id]} 個</span>`:j.status==="paused"?`<span class="tq tp">⏸ 暫停</span>`:`<span class="tq te">⚠ 失敗</span>`;
     return `<div class="tile ${j.status}"><div class="tpw">${PIC(j,"tpic")}${st}</div>
@@ -612,7 +625,7 @@ ${withJobs?`<div class="btj">${L.map(j=>JC(j,b)).join("")}</div>`:""}</div>`;ret
   if(OLD.length){const n=OLD.reduce((a,b)=>a+b.n,0),c=bcolGet(),op=c.has("o:q:hist")&&!c.has("q:hist");
     h+=sec("hist",`📜 歷史紀錄（已完成 ${OLD.length} 批、${n} 支）`,op?OLD.map(b=>BC(b,true)).join(""):"",false);}
   if(!d.jobs.length)h+='<div class="empty">佇列是空的：到「素材庫」選素材加入</div>';
-  const y=window.scrollY;host.innerHTML=h;const hh=document.getElementById("QHERO");if(hh)hh.innerHTML=hero;
+  const y=window.scrollY;const OLDI=keepImgsBefore(host);host.innerHTML=h;const hh=document.getElementById("QHERO");if(hh)hh.innerHTML=hero;keepImgsAfter(host,OLDI);liveStart();
   {const c=bcolGet();const se=host.querySelector('[data-qs="set"]');if(se&&!c.has("o:q:set"))se.classList.add("cl");}
   window.scrollTo(0,y);
   host.onclick=async e=>{const cb=e.target.closest("input[data-bs]");if(cb){cb.checked?BSEL.add(cb.dataset.bs):BSEL.delete(cb.dataset.bs);viewQueue();return;}

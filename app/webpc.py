@@ -148,6 +148,41 @@ def job_pair(jid: str) -> bytes | None:
     return None
 
 
+def job_live(jid: str) -> bytes | None:
+    """📺 正在轉的那一張（拼好的 360 畫面，每 2.5 秒更新）→ JPEG."""
+    import numpy as np
+    q = _queue()
+    j = next((x for x in (q.jobs if q else []) if str(x.id) == str(jid)), None)
+    lv = getattr(j, "_live", None) if j else None
+    if not lv or j.status != "running":
+        return None
+    Y, UV, bits, _t, _p = lv
+    y = Y.astype(np.float32)
+    uv = UV.astype(np.float32)
+    if bits == 10:
+        y /= 256.0                                     # p010：16 位元，高 10 位是值 → 換成 8 位元的刻度
+        uv /= 256.0
+    y = (y - 16.0) * (255.0 / 219.0)
+    u = (uv[..., 0] - 128.0) * (255.0 / 224.0)
+    v = (uv[..., 1] - 128.0) * (255.0 / 224.0)
+    rgb = np.stack([y + 1.5748 * v, y - 0.1873 * u - 0.4681 * v, y + 1.8556 * u], -1)
+    rgb = np.ascontiguousarray(np.clip(rgb, 0, 255).astype(np.uint8))
+    try:
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QImage
+        h, w = rgb.shape[:2]
+        img = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888)
+        ba = QByteArray()
+        b = QBuffer(ba)
+        b.open(QIODevice.WriteOnly)
+        img.save(b, "JPG", 80)
+        b.close()
+        return bytes(ba.data())
+    except Exception as e:
+        core.log(f"job_live: {e}")
+        return None
+
+
 def clip_pair(cid: str) -> bytes | None:
     """Front + back frame at 5 s (made on demand, waits up to 25 s)."""
     import framepair
@@ -1484,6 +1519,9 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
             if path == "/api/clippair":
                 b = clip_pair(query.get("id", ""))
+                return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
+            if path == "/api/joblive":
+                b = job_live(query.get("id", "") if not isinstance(query.get("id"), list) else query["id"][0])
                 return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
             if path == "/api/jobpair":
                 b = job_pair(query.get("id", ""))

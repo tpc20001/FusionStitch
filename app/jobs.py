@@ -1146,6 +1146,21 @@ def _part_frames(path: str) -> int:
         return 0
 
 
+def _live_grab(job, buf, ow: int, oh: int, bits: int):
+    """📺 手機看正在轉的畫面：每 2.5 秒從剛拼好的畫面縮一張小的（約 960 寬）記著."""
+    try:
+        job._live_t = time.time()
+        dt = np.uint16 if bits == 10 else np.uint8
+        S = max(2, (ow // 960) // 2 * 2)
+        Y = np.frombuffer(buf, dt, count=ow * oh).reshape(oh, ow)[::S, ::S].copy()
+        UV = np.frombuffer(buf, dt, count=ow * oh // 2, offset=ow * oh * np.dtype(dt).itemsize)
+        UV = UV.reshape(oh // 2, ow // 2, 2)[::S // 2, ::S // 2].copy()
+        h_, w_ = min(Y.shape[0], UV.shape[0]), min(Y.shape[1], UV.shape[1])
+        job._live = (Y[:h_, :w_], UV[:h_, :w_], bits, time.time(), round(job.progress * 100, 1))
+    except Exception:
+        job._live = None
+
+
 def _stage(job, name: str):
     """⏱ 每一步花多久寫進 job_log（找出哪一步最慢）."""
     try:
@@ -1634,6 +1649,8 @@ def run_video(job: Job):
                                 if ok_push:
                                     w.put(buf, job)
                                     tm_["put"] += time.perf_counter() - t2_
+                                    if time.time() - getattr(job, "_live_t", 0) > 2.5:
+                                        _live_grab(job, buf, ow, oh, bits)
                             else:
                                 if enhance.active(opts.get("grade")):
                                     fr, bk = enhance.planes(fr, opts.get("grade")), enhance.planes(bk, opts.get("grade"))
