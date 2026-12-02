@@ -110,8 +110,10 @@ def ready(clip: dict) -> Path | None:
 def problem(clip: dict) -> str:
     """Why no picture could be made ('' = fine or not tried yet)."""
     files = clip.get("front") or clip.get("back") or []
-    if files and not os.path.exists(files[0]):
-        return "讀不到檔案"
+    if files:
+        import fscache
+        if fscache.stat(files[0]) is None:          # 每秒都會問：網路磁碟上用快取
+            return "讀不到檔案"
     p = path_for(clip)
     return _failed().get(p.name, "") if p else ""
 
