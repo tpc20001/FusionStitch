@@ -48,6 +48,8 @@ jobs:
           python -m pip install --disable-pip-version-check -q "PySide6>=6.8,<7" "numpy>=1.26,<2.3" "opencv-python-headless>=4.9,<5" "scipy>=1.11" psutil "moderngl>=5.10" glcontext certifi pyinstaller
       - name: 檢查程式檔
         run: python -c "import py_compile,pathlib,json; [py_compile.compile(str(f), doraise=True) for f in list(pathlib.Path('app').glob('*.py'))+list(pathlib.Path('build').glob('*.py'))+list(pathlib.Path('tools').glob('*.py'))]; [json.loads(f.read_text(encoding='utf-8')) for f in pathlib.Path('app').glob('*.json')]; print('all program files OK')"
+      - name: 檢查方法有沒有放錯 class（壞了就不發）
+        run: python tools/selfcheck.py
       - name: 檢查手機網頁的 JavaScript（壞了就不發）
         shell: bash
         run: |
