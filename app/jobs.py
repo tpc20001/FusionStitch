@@ -1666,6 +1666,8 @@ def run_video(job: Job):
                     n_k = min(seg, count - k * seg)
                     tmp = parts / f"part_{k:05d}.tmp.mkv"
                     cmd = [ff.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
+                           # 一張畫面一次從管線讀進來（不是每 32 KB 讀一次）：Windows 雲端實測壓縮器自己少用約 25% CPU
+                           *([] if core.cfg("safe_mode") else ["-avioflags", "direct", "-blocksize", str(1 << 26)]),
                            "-f", "rawvideo", "-pix_fmt", in_fmt, "-s", f"{ow}x{oh}", "-r", out_rate_str, "-i", "-",
                            *venc, *COLOR_TAGS, "-bsf:v", bsf, "-an", str(tmp)]
                     enc = media.popen_bigpipe_in(cmd, ff.NO_WINDOW)    # 大管線：壓縮器偶爾慢一下不會馬上卡住拼接
