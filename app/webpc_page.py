@@ -620,7 +620,8 @@ ${withJobs?`<div class="btj">${L.map(j=>JC(j,b)).join("")}</div>`:""}</div>`;ret
   const ACT=d.batches.filter(b=>b.active||b.errors),OLD=d.batches.filter(b=>!b.active&&!b.errors);
   const sec=(id,title,body,defOpen)=>{const c=bcolGet();const cl=c.has("q:"+id)||(!defOpen&&!c.has("o:q:"+id));
     return `<div class="qsec${cl?" cl":""}" data-qs="${id}"><div class="qsh" data-qt="${id}"><span class="btar">▾</span><b>${title}</b></div><div class="qsb">${body}</div></div>`;};
-  h+=sec("tiles",`⏳ 排隊中（${WAIT.length} 支）`,WAIT.length?`<div class="tiles">${WAIT.map(TJ).join("")}</div>`:'<div class="snote">沒有排隊的影片</div>',true);
+  const TMAX=S.qAllTiles?99999:40;   /* 排隊很多時先畫前 40 格（平板每 2～3 秒重畫幾百格會卡） */
+  h+=sec("tiles",`⏳ 排隊中（${WAIT.length} 支）`,WAIT.length?`<div class="tiles">${WAIT.slice(0,TMAX).map(TJ).join("")}</div>${WAIT.length>TMAX?`<button class="pill" data-qall="1" style="width:100%;margin-top:8px">顯示全部 ${WAIT.length} 支 ▾</button>`:""}`:'<div class="snote">沒有排隊的影片</div>',true);
   if(ACT.length)h+=sec("batches",`📁 進行中的批次（${ACT.length}）`,ACT.map(b=>BC(b,false)).join(""),true);
   if(OLD.length){const n=OLD.reduce((a,b)=>a+b.n,0),c=bcolGet(),op=c.has("o:q:hist")&&!c.has("q:hist");
     h+=sec("hist",`📜 歷史紀錄（已完成 ${OLD.length} 批、${n} 支）`,op?OLD.map(b=>BC(b,true)).join(""):"",false);}
@@ -643,6 +644,7 @@ ${withJobs?`<div class="btj">${L.map(j=>JC(j,b)).join("")}</div>`:""}</div>`;ret
     if(b.dataset.j){if(b.dataset.a==="cancel"&&!confirm("取消這個工作？\n\n已轉好的部分會刪除。"))return;await act(`/api/job/${b.dataset.j}/${b.dataset.a}`,{});viewQueue();return;}
     if(b.dataset.play){S.play=b.dataset.play;location.hash="outs";return;}
     if(b.dataset.bset){const ids=b.dataset.bset==="__sel"?[...BSEL]:[b.dataset.bset];batchSheet(ids,d);return;}
+    if(b.dataset.qall){S.qAllTiles=true;viewQueue();return;}
     if(b.dataset.bclr){BSEL.clear();viewQueue();return;}
     if(b.dataset.bsx){if(!confirm(`取消選取的 ${BSEL.size} 個批次裡所有還沒轉完的影片？已完成的成品不受影響。`))return;await act("/api/batch/action",{ids:[...BSEL],action:"cancel"});BSEL.clear();viewQueue();return;}
     if(b.dataset.ba){const bt=d.batches.find(x=>x.id===b.dataset.bid);const nm=bt?bt.title:"";const n=bt?bt.active+bt.errors:0;
