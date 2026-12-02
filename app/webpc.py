@@ -800,6 +800,27 @@ def _schema():
         {"group": "手機網頁", "items": [
             {"key": "web_pin", "label": "PIN（4～20 字）", "type": "text"},
         ]},
+        {"group": "☁ LOG 自動上傳", "items": _cloudlog_items()},
+    ]
+
+
+def _cloudlog_items() -> list:
+    try:
+        import cloudlog
+        st = cloudlog.status()
+    except Exception:
+        st = {"msg": "", "has_token": False}
+    last = (time.strftime("%m/%d %H:%M ", time.localtime(st["last"])) + st["msg"]) if st.get("last") else "還沒傳過"
+    return [
+        {"key": "cloudlog_on", "label": "轉檔時每 30 分鐘把 LOG 傳到我的 GitHub 私人倉庫", "type": "bool",
+         "hint": "給 Claude 直接看 LOG，不用每次手動匯出。最近一次：" + last},
+        {"key": "cloudlog_repo", "label": "倉庫（帳號/名稱）", "type": "text",
+         "hint": "先在 GitHub 建一個 Private 倉庫，例如 tpc20001/FusionStitch-LOG"},
+        {"key": "cloudlog_token", "label": "Token", "type": "text", "value": "",
+         "hint": ("✓ 已設定（要換才貼新的）" if st.get("has_token") else "GitHub → Settings → Developer settings → Fine-grained tokens："
+                  "只選這個倉庫，Contents 選 Read and write")
+                 + "。不會被匯出或顯示出來。"},
+        {"key": "cloudlog_test", "label": "現在傳一次（填 1 按儲存）", "type": "text", "value": ""},
     ]
 
 
@@ -848,6 +869,14 @@ def set_setting(key: str, value) -> dict:
             value = str(value).strip()
     except (TypeError, ValueError):
         return {"ok": False, "message": "格式不正確"}
+    if key == "cloudlog_token" and not value:
+        return {"ok": True, "message": "沒改（空白就保留原本的）"}
+    if key == "cloudlog_test":
+        import cloudlog
+        r = cloudlog.upload_once()
+        return {"ok": r["ok"], "message": r["msg"]}
+    if key == "cloudlog_repo":
+        value = value.replace("https://github.com/", "").strip("/ ")
     if key == "web_pin" and (not 4 <= len(value) <= 20 or any(ch.isspace() for ch in value)):
         return {"ok": False, "message": "PIN 要 4～20 個字、不能有空白"}
     if key.startswith("schedule."):
@@ -1314,7 +1343,7 @@ def logx_make(minutes=None, t_from=None, t_to=None) -> dict:
                 lines += len(keep)
                 summary.append(f"{f.name}：{len(keep)} 行" + (f"，失敗 {sum('FAILED' in x for x in keep)} 次"
                                                              if f.name == "job_log.txt" else ""))
-        st = {k: v for k, v in dict(core.settings()).items() if k not in ("web_pin", "web_token")}
+        st = {k: v for k, v in dict(core.settings()).items() if k not in ("web_pin", "web_token", "cloudlog_token")}
         z.writestr("settings.json", json.dumps(st, ensure_ascii=False, indent=1))
         try:
             z.writestr("queue.json", core.QUEUE_FILE.read_text(encoding="utf-8"))

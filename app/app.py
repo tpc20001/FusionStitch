@@ -3851,6 +3851,8 @@ class MainWindow(QMainWindow):
             freezewatch.start()
             import perfprobe            # 🔬 轉檔時抽樣：時間花在哪一步
             perfprobe.start()
+            import cloudlog             # ☁ 有設定才會傳 LOG 到自己的 GitHub 私人倉庫
+            cloudlog.start()
             sys.setswitchinterval(0.002)  # 背景轉檔很忙時，畫面執行緒比較快輪到
         except Exception as e:
             core.log(f"freezewatch: {e}")
