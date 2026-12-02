@@ -162,6 +162,8 @@ class QuickPage(QWidget):
         self.b_multi.setToolTip("每個資料夾裡（含子資料夾）還沒轉過的影片，用下面 ③ 的成品位置和輸出格式加入佇列；每個資料夾自己一批")
         self.b_multi.clicked.connect(self.queue_multi); mr.addWidget(self.b_multi, 1)
         l1.addLayout(mr)
+        self.b_mlist = QPushButton("📋 看勾選資料夾裡的每一支（只轉沒轉過的、移到 fail）")
+        self.b_mlist.clicked.connect(self.multi_list); l1.addWidget(self.b_mlist)
         hint = QLabel("雙擊資料夾進入；勾選多個資料夾可以一次全部加入佇列"); hint.setObjectName("sub"); l1.addWidget(hint)
         l1.addWidget(Drop(self))
         split.addWidget(c1)
@@ -313,6 +315,14 @@ class QuickPage(QWidget):
             self.dirs.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
         self.dirs.blockSignals(False)
         self._multi_count()
+
+    def multi_list(self):
+        sel = self._multi_sel()
+        if not sel:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self, "📋 勾選資料夾", "先在左邊勾選資料夾")
+            return
+        MultiDialog(self, sel).show()
 
     def queue_multi(self):
         sel = self._multi_sel()
@@ -677,3 +687,103 @@ class QuickPage(QWidget):
         except Exception:
             pass
         self.sum_btn.setText(txt + "　　轉檔佇列 ›")
+
+
+
+class MultiDialog(QWidget):
+    """📋 勾選的資料夾裡每一支影片（跟手機快速轉檔的清單同一套）：只勾還沒轉的、開始轉檔、移到 fail."""
+
+    def __init__(self, page, dirs):
+        from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem, QVBoxLayout, QPushButton, QLabel, QHBoxLayout
+        super().__init__(page, Qt.Window)
+        self.page, self.dirs, self._QTI = page, list(dirs), QTreeWidgetItem
+        self.setWindowTitle(f"📋 勾選的 {len(dirs)} 個資料夾")
+        self.resize(900, 640)
+        v = QVBoxLayout(self)
+        self.info = QLabel("讀取中…"); v.addWidget(self.info)
+        h = QHBoxLayout()
+        for t, k in (("只勾還沒轉的", "fresh"), ("全部勾", "all"), ("全不勾", "none")):
+            b = QPushButton(t); b.clicked.connect(lambda _, k=k: self._pick(k)); h.addWidget(b)
+        h.addStretch(1); v.addLayout(h)
+        self.tree = QTreeWidget(); self.tree.setHeaderLabels(["影片", "拍攝時間", "長度", "大小", "狀態"])
+        self.tree.setColumnWidth(0, 240); self.tree.setColumnWidth(1, 150); v.addWidget(self.tree, 1)
+        h2 = QHBoxLayout()
+        self.b_go = QPushButton("開始轉檔（勾的）"); self.b_go.clicked.connect(self._go); h2.addWidget(self.b_go, 1)
+        self.b_fail = QPushButton("📦 勾的移到 fail"); self.b_fail.clicked.connect(self._fail); h2.addWidget(self.b_fail)
+        v.addLayout(h2)
+        self._items = {}
+        self._first = True
+        self._t = QTimer(self); self._t.timeout.connect(self._poll); self._t.start(2000)
+        self._poll(force=True)
+
+    def _poll(self, force=False):
+        import webpc
+        d = webpc.quick_multi(self.dirs, force)
+        self._fill(d)
+        if not d.get("loading"):
+            self._t.setInterval(6000)
+
+    @staticmethod
+    def _fresh(c):
+        return c["complete"] and not c.get("done") and not c.get("status")
+
+    def _fill(self, d):
+        keep = {m for m, it in self._items.items() if it.checkState(0) == Qt.Checked}
+        self.tree.clear(); self._items = {}
+        n = nd = nf = 0
+        for g in d.get("groups") or []:
+            top = self._QTI([f"📁 {g['name']}"]); self.tree.addTopLevelItem(top)
+            cs = g.get("clips")
+            if cs is None:
+                top.setText(4, "讀取中…")
+                continue
+            for c in cs:
+                n += 1
+                done = c.get("done")
+                st = c.get("status") or ("✓ 已轉過" + (f"（{done.get('pc')}）" if done and done.get("pc") else "") if done else
+                                         ("未轉檔" if c["complete"] else "不完整"))
+                if c.get("err"):
+                    st += f"：{c['err'][:60]}"
+                nd += bool(done or c.get("status") == "已轉檔")
+                nf += self._fresh(c)
+                it = self._QTI([c["name"], c.get("time") or "", f"{int(c.get('duration') or 0) // 60}:{int(c.get('duration') or 0) % 60:02d}",
+                                f"{(c.get('size') or 0) / 1e9:.2f} GB", st])
+                on = (c["mid"] in keep) if not self._first else self._fresh(c)
+                it.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
+                if done:
+                    it.setForeground(4, QColor("#45d483"))
+                top.addChild(it)
+                self._items[c["mid"]] = it
+            top.setText(4, f"{len(cs)} 支")
+            top.setExpanded(True)
+        if n:
+            self._first = False
+        self.info.setText(f"共 {n} 支 · ✓ 已轉過 {nd} · 還沒轉 {nf}" + ("　（讀取中…）" if d.get("loading") else ""))
+
+    def _pick(self, k):
+        import webpc
+        cs = {c["mid"]: c for g in (webpc._MS.get("groups") or []) for c in (g.get("clips") or [])}
+        for m, it in self._items.items():
+            c = cs.get(m) or {}
+            on = k == "all" or (k == "fresh" and self._fresh(c)) if c else False
+            it.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
+
+    def _sel(self):
+        return [m for m, it in self._items.items() if it.checkState(0) == Qt.Checked]
+
+    def _go(self):
+        import webpc
+        from PySide6.QtWidgets import QMessageBox
+        r = webpc.multi_queue(self._sel(), self.page.preset.currentData() if hasattr(self.page, "preset") else None)
+        QMessageBox.information(self, "開始轉檔", r.get("message", ""))
+        self._poll(force=True)
+
+    def _fail(self):
+        import webpc
+        from PySide6.QtWidgets import QMessageBox
+        sel = self._sel()
+        if not sel or QMessageBox.question(self, "移到 fail", f"把勾的 {len(sel)} 支所有原始檔（前後鏡頭、聲音…）搬到各自資料夾裡的「fail」？\n只搬不刪。") != QMessageBox.Yes:
+            return
+        r = webpc.multi_fail(sel)
+        QMessageBox.information(self, "移到 fail", r.get("message", ""))
+        self._poll(force=True)

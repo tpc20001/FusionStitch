@@ -33,6 +33,8 @@ def _queue():
 
 def ui(fn, timeout=30.0):
     """Run fn on the Qt thread and return its result."""
+    if threading.current_thread() is threading.main_thread():
+        return fn()                                   # 電腦版自己呼叫（已經在畫面執行緒）：直接做，不要等自己
     w = _win()
     if w is None:
         raise RuntimeError("程式視窗還沒準備好")
