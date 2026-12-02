@@ -1257,6 +1257,24 @@ def run_video(job: Job):
     count = -(-count_src // step)                 # output frames
     off = int(round(params.get("back_offset", 0) * fps))
     seg = max(1, int(round(float(core.cfg("segment_seconds") or 30) * out_fps)))
+    # ⚡ 短片：切成「同時轉幾段」那麼多段（每段至少 8 秒），不然 30 秒以內的影片只有一段、只有一條在轉，
+    #   顯示卡和 NVENC 大半閒著。續轉時用當初存下來的段長（段落編號才對得上）
+    seg_saved = None
+    try:
+        wd0_ = staging.work_dir(job.output)
+        for pd_ in (Path(job.output + ".parts"), wd0_ / (Path(job.output).name + ".parts") if wd0_ is not None else None):
+            if pd_ is not None and (pd_ / "job.json").exists():
+                seg_saved = int(json.loads((pd_ / "job.json").read_text(encoding="utf-8")).get("seg") or 0) or seg
+                break                                     # 舊版留下的（沒記段長）：照舊版的段長
+    except Exception:
+        seg_saved = None
+    if seg_saved:
+        seg = seg_saved
+    elif not core.cfg("safe_mode") and core.cfg("short_split", True):
+        n_tgt = max(2, min(3, int(core.cfg("parallel_segments") or 2)))
+        min_seg = max(1, int(round(8 * out_fps)))
+        if count < seg * n_tgt:
+            seg = max(min_seg, -(-count // n_tgt))
     n_parts = math.ceil(count / seg)
 
     engine = opts.get("engine", "auto")
@@ -1389,7 +1407,7 @@ def run_video(job: Job):
     if st.get("key") != key:
         shutil.rmtree(parts, ignore_errors=True)
         parts.mkdir(parents=True, exist_ok=True)
-        st = {"key": key, "n_parts": n_parts}
+        st = {"key": key, "n_parts": n_parts, "seg": seg}
         state_file.write_text(json.dumps(st), encoding="utf-8")
 
     def part_path(k):
