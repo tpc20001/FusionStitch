@@ -2504,7 +2504,20 @@ class QueuePage(QWidget):
         self.mu_lab = QLabel(f"{_hsb.max_use()}%"); self.mu_lab.setFixedWidth(50)
         self.mu_sl.valueChanged.connect(lambda v: self.mu_lab.setText(f"{v * 5}%"))
         self.mu_sl.sliderReleased.connect(lambda: self._hs_act(max_use=self.mu_sl.value() * 5))
-        mr.addWidget(self.mu_sl); mr.addWidget(self.mu_lab); mr.addStretch(1)
+        mr.addWidget(self.mu_sl); mr.addWidget(self.mu_lab)
+        self.mu_only = QCheckBox("☑ 只聽這個拉桿（不跟別的程式分配、不讓路）")
+        self.mu_only.setChecked(bool(cfg("max_only")))
+
+        def _mu_only(v):
+            self._hs_act(max_only=bool(v))
+            for w_ in ("hs_on", "hs_share", "hs_share_lab", "hs_res_on", "hs_res", "hs_prio", "hs_boost", "hs_mem"):
+                if getattr(self, w_, None) is not None:
+                    getattr(self, w_).setEnabled(not v)
+        self.mu_only.toggled.connect(_mu_only)
+        mr.addWidget(self.mu_only); mr.addStretch(1)
+        QTimer.singleShot(0, lambda: [getattr(self, w_).setEnabled(not self.mu_only.isChecked()) for w_ in
+                                      ("hs_on", "hs_share", "hs_share_lab", "hs_res_on", "hs_res", "hs_prio", "hs_boost", "hs_mem")
+                                      if getattr(self, w_, None) is not None])
         l.addLayout(mr)
         self.hs_now = QLabel(""); self.hs_now.setObjectName("sub"); self.hs_now.setWordWrap(True); l.addWidget(self.hs_now)
         self.df_on = QCheckBox("✅ 原檔資料夾轉完自動改名（20261121 → 20261121-FS DONE）")

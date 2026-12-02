@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import string
 import threading
 import time
@@ -850,8 +851,202 @@ def perf_data() -> dict:
                       "dec": g.get("dec"), "temp": g.get("temp"), "power": g.get("power"),
                       "power_limit": g.get("power_limit"), "mem_used": g.get("mem_used"),
                       "mem_total": g.get("mem_total")}] if g else [],
-            "drives": drives, "hist": hist,
+            "drives": drives, "hist": hist, "doing": doing(q), "procs": procs(), "why": why_not_full(d, g, drives, q),
             "job": {"title": run.title, "fps": run.fps, "progress": run.progress, "eta": run.eta} if run else None}
+
+
+def why_not_full(d: dict, g: dict, drives: list, q) -> list:
+    """⚡ 為什麼沒有跑到 100%：照現在的數字判斷，一條一條講（lv: ok／info／warn）."""
+    out = []
+    run = [j for j in (q.jobs if q else []) if j.status == "running"]
+    if not run:
+        return [{"lv": "info", "t": "現在沒有在轉檔，所以不會跑滿（上面的使用率是整台電腦的）。"}]
+    cpu = float(d.get("cpu") or 0)
+    gu, en, de = float(g.get("gpu") or 0), float(g.get("enc") or 0), float(g.get("dec") or 0)
+    mu, mt = float(g.get("mem_used") or 0), float(g.get("mem_total") or 0)
+    ram = float(d.get("ram_pct") or 0)
+    try:
+        import history
+        phs = [history.overall(j).get("phase", "") for j in run]
+    except Exception:
+        phs = []
+    if phs and all(p in ("prep", "finish", "copy") for p in phs):
+        out.append({"lv": "info", "t": "現在是轉檔前的準備（對齊、分析顏色、聲音）或收尾（合併、寫 360 資訊），這幾步大多一次只用一個 CPU 核心或在等硬碟，本來就不會跑滿；進到「轉檔」階段才會用到顯示卡。"})
+    try:
+        import hsbridge
+        hd = hsbridge.decide()
+        cap = hd.get("cpu_cap")
+        if cap is not None and float(cap) < 99:
+            out.append({"lv": "warn", "t": f"🤝 效能分配限制：現在只讓 FusionStitch 用 {float(cap):.0f}%（{hd.get('why', '')}）。右上角 Lv 按一下可以調「最多用到」。"})
+    except Exception:
+        pass
+    if mt and mu / mt > 0.9:
+        out.append({"lv": "warn", "t": f"🧠 顯示記憶體快滿了（{mu / 1024:.1f} / {mt / 1024:.1f} GB）：不能再多開同時轉的段數，開了反而會慢或失敗。"})
+    if ram > 90:
+        out.append({"lv": "warn", "t": f"💾 電腦記憶體快滿了（{ram:.0f}%）：會開始用硬碟當記憶體，變很慢。關掉其他程式，或少開同時轉的段數。"})
+    for x in drives:
+        if float(x.get("busy") or 0) > 85:
+            out.append({"lv": "warn", "t": f"💽 磁碟 {x['d']} 很忙（{float(x['busy']):.0f}%）：讀素材或寫成品來不及，硬碟是瓶頸。素材放 SSD 或開「中繼 SSD」會比較快。"})
+    if en >= 90:
+        out.append({"lv": "ok", "t": f"🎞 NVENC 編碼器已經滿了（{en:.0f}%）：這是顯示卡壓縮影片的硬體上限，再快就要降畫質或解析度。"})
+    if gu >= 90:
+        out.append({"lv": "ok", "t": f"🧩 拼接（GPU 3D）已經滿了（{gu:.0f}%）：顯示卡算拼接到頂了。"})
+    if de >= 90:
+        out.append({"lv": "ok", "t": f"📼 NVDEC 解碼器已經滿了（{de:.0f}%）：讀原始影片到頂了。"})
+    tm = None
+    for j in run:
+        t_ = getattr(j, "tm_last", None)
+        if t_ and time.time() - t_.get("t", 0) < 900:
+            tm = t_
+    if tm and tm.get("el"):
+        tot = max(1e-6, tm["el"] * 1.0)
+        r_, g_, p_ = tm["read"] / tot, tm["gpu"] / tot, tm["put"] / tot
+        big = max((r_, "等原始影片解碼（讀原檔）"), (g_, "拼接（畫面送進顯示卡、拼好再拿回來）"), (p_, "等 NVENC 壓縮"))
+        out.append({"lv": "info", "t": f"⏱ 上一段（{tm['fps']:.1f} 格/秒、同時 {tm['workers']} 段）每一段的時間：讀原檔 {r_ * 100:.0f}%、拼接 {g_ * 100:.0f}%、"
+                                        f"等壓縮 {p_ * 100:.0f}%。最花時間的是「{big[1]}」。"})
+    if not [o for o in out if o["lv"] in ("warn", "ok")] and (not phs or any(p not in ("prep", "finish", "copy") for p in phs)):
+        out.append({"lv": "info", "t": f"🔧 程式設計上的限制（不是你的電腦不夠力）：CPU {cpu:.0f}%、拼接 {gu:.0f}%、NVENC {en:.0f}%、NVDEC {de:.0f}% 都沒滿。"
+                    "每一段是一條流水線：解碼好的 4K 畫面先回到記憶體，Python 一張一張交給顯示卡拼接，再拿回來送去壓縮；"
+                    "這條路一次只走一張，所以每一樣都在等別人、都跑不滿。"
+                    + ("可以試著把「同時轉檔段數」加一段（顯示記憶體還夠的話），讓更多條流水線一起跑。" if not mt or mu / mt < 0.75 else
+                       "顯示記憶體已經用了不少，不建議再多開段數。")
+                    + " 讓畫面不用回到記憶體、直接在顯示卡裡傳的改法，我之後會再研究。"})
+    return out
+
+
+_PR: dict = {}
+
+
+def _role(cmd: list) -> str:
+    """看 ffmpeg 的參數 → 它在做什麼（白話）."""
+    c = " ".join(cmd)
+    lc = c.lower()
+    files = [os.path.basename(x) for x in cmd if re.search(r"\.(mp4|mkv|wav|jpg|mov)$", x, re.I)]
+    f0 = files[0] if files else ""
+    side = "前鏡頭" if re.search(r"gpfr|gf\d", f0, re.I) else "後鏡頭" if re.search(r"gpbk|gb\d", f0, re.I) else ""
+    if os.path.basename(cmd[0]).lower().startswith("ffprobe"):
+        return f"讀影片資訊（長度、解析度）{f0}"
+    if "showinfo" in lc:
+        return f"🩹 修復專區：把 {side}{f0} 完整讀一遍，找壞掉的地方"
+    if "-i -" in c and "rawvideo" in lc:
+        out = files[-1] if files else ""
+        m = re.search(r"part_(\d+)", out)
+        return f"壓縮：把拼好的 360 畫面壓成 H.265（第 {int(m.group(1)) + 1} 段）" if m else "壓縮：把拼好的畫面壓成 H.265"
+    if "rawvideo" in lc and (" -" in c.rstrip()[-3:] or "pipe:" in lc):
+        return f"解碼：讀{side or '原始影片'}（{f0}）解成畫面，交給顯示卡拼接"
+    if "concat" in lc:
+        return "合併：把各段接成一支成品"
+    if "-frames:v 1" in c or "-vframes 1" in c:
+        return f"做預覽圖：從 {f0} 抽一張畫面"
+    if "colortag" in lc or "_metadata=" in lc:
+        return f"補 360 資訊／色彩標記（不重新轉檔）：{f0}"
+    if "-c copy" in c and "-ss" in c:
+        return f"🩹 修復：剪出 {f0} 好的片段"
+    if ".wav" in lc or "-vn" in c:
+        return f"處理聲音：{f0}"
+    return f"其他 ffmpeg 工作 {f0}"
+
+
+def procs() -> list:
+    """這個程式開的 ffmpeg／ffprobe：每個在做什麼、吃多少 CPU（％ 是整台電腦的，跟工作管理員一樣）."""
+    try:
+        import psutil
+        me = psutil.Process(os.getpid())
+        kids = me.children(recursive=True)
+        n = psutil.cpu_count() or 1
+    except Exception:
+        return []
+    out, seen = [], set()
+    for k in kids:
+        try:
+            nm = k.name()
+            if not nm.lower().startswith(("ffmpeg", "ffprobe")):
+                continue
+            pr = _PR.get(k.pid)
+            if pr is None or pr.create_time() != k.create_time():
+                pr = _PR[k.pid] = k
+                pr.cpu_percent(None)
+                cpu = None
+            else:
+                cpu = pr.cpu_percent(None) / n
+            seen.add(k.pid)
+            out.append({"pid": k.pid, "name": nm, "role": _role(k.cmdline()), "cpu": cpu,
+                        "mem": k.memory_info().rss})
+        except Exception:
+            continue
+    for pid in list(_PR):
+        if pid not in seen:
+            _PR.pop(pid, None)
+    out.sort(key=lambda x: -(x["cpu"] or 0))
+    return out[:40]
+
+
+def doing(q) -> dict:
+    """🔎 這個程式現在在用 CPU／GPU／NVENC／NVDEC／顯示記憶體／硬碟做什麼（大綱）."""
+    out = {k: [] for k in ("cpu", "gpu", "enc", "dec", "vram", "disk")}
+    try:
+        import history
+        for j in [x for x in (q.jobs if q else []) if x.status == "running"]:
+            try:
+                ph = history.overall(j).get("phase", "")
+            except Exception:
+                ph = ""
+            nm = f"#{j.id} {j.title}"
+            msg = (j.message or "")[:40]
+            if ph == "copy":
+                out["disk"].append(f"{nm}：複製原始素材到中繼 SSD")
+                out["cpu"].append(f"{nm}：等素材複製（幾乎不用 CPU）")
+            elif ph == "prep":
+                out["cpu"].append(f"{nm}：轉檔前準備 — {msg or '對齊接縫、分析顏色／白平衡、處理聲音'}")
+                out["dec"].append(f"{nm}：抽幾張畫面出來分析")
+                out["disk"].append(f"{nm}：讀原始素材")
+            elif ph == "finish":
+                out["cpu"].append(f"{nm}：收尾 — 合併各段、寫入 360 資訊、檢查")
+                out["disk"].append(f"{nm}：寫成品、搬到成品資料夾")
+            else:
+                det = getattr(j, "detail", "") or ""
+                out["cpu"].append(f"{nm}：搬畫面 — 讀解碼好的畫面交給顯示卡、拼好的再送去壓縮（{det}）" if det else
+                                  f"{nm}：搬畫面 — 讀解碼好的畫面交給顯示卡、拼好的再送去壓縮")
+                out["dec"].append(f"{nm}：解碼前、後鏡頭原始影片")
+                out["gpu"].append(f"{nm}：拼接 — 前後鏡頭貼成 360、調色、亮度、防震")
+                out["enc"].append(f"{nm}：壓縮成 H.265 成品（每段一個編碼器）")
+                out["vram"].append(f"{nm}：拼接用的畫面暫存＋編碼器（同時轉的段數越多越大）")
+                out["disk"].append(f"{nm}：讀原始素材、寫各段暫存檔")
+    except Exception:
+        pass
+    extra = []
+    try:
+        import staging
+        t = staging.status_text() if core.cfg("cache_dir") else ""
+        if t and "閒置" not in t:
+            out["disk"].append("中繼 SSD：" + t[:60])
+    except Exception:
+        pass
+    try:
+        import repair
+        if repair._S.get("busy"):
+            extra.append(("cpu", "🩹 修復專區：" + (repair._S.get("cur") or "處理中")))
+            extra.append(("dec", "🩹 修復專區：完整解碼檢查壞掉的地方"))
+    except Exception:
+        pass
+    try:
+        import outcheck
+        if outcheck._C.get("scanning"):
+            extra.append(("cpu", f"🧪 成品健檢：{outcheck._C.get('done')}/{outcheck._C.get('total')}"))
+    except Exception:
+        pass
+    if _MS.get("busy"):
+        extra.append(("cpu", "📂 讀取勾選資料夾的影片資訊：" + (_MS.get("msg") or "")))
+    try:
+        import framepair
+        n_ = len(framepair._S.get("busy") or ()) + len(framepair._S.get("todo") or ())
+        if n_:
+            extra.append(("cpu", f"🖼 做快速轉檔的預覽圖（ffmpeg 抽前後鏡頭畫面，還有 {n_} 張）"))
+    except Exception:
+        pass
+    for k, t in extra:
+        out[k].append(t)
+    return out
 
 
 def bg_status() -> dict:

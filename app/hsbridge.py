@@ -132,6 +132,11 @@ def _compute():
         d = {"mode": "alone", "why": f"握手出錯：{e}", "cpu_cap": None, "no_new_heavy": False}
     if core.cfg("hs_on") is False:
         d = {**d, "mode": "alone", "cpu_cap": None, "nvenc_cap": None, "no_new_heavy": False, "why": "握手關著"}
+    if core.cfg("max_only"):                           # ☑ 只聽拉桿：不跟別的程式分配、不讓路
+        mu_ = max_use()
+        d = {"mode": "alone", "cpu_cap": float(mu_) if mu_ < 100 else None, "nvenc_cap": None, "no_new_heavy": False,
+             "level": max(1, min(10, round(mu_ / 10))), "why": f"只聽拉桿：最多用 {mu_}%（不跟別的程式分配）",
+             "stalled": d.get("stalled") or []}
     mu = max_use()                                     # 🔝 最多用到幾 %（使用者的拉桿，最高 95：留 5% 讓電腦不會卡死）
     if mu < 100 and (d.get("cpu_cap") is None or float(d["cpu_cap"]) > mu):
         d = {**d, "cpu_cap": float(mu), "why": (d.get("why") or "") + f"（上限 {mu}%）"}
@@ -244,7 +249,7 @@ def status() -> dict:
             "user_active": d.get("user_active"), "budget": d.get("budget"), "level": round(_g["lv"], 2),
             "rules": d.get("rules"), "rules_own": HS.RULES, "rules_from": d.get("rules_from"), "err": err,
             "policy_by": P.get("by", ""), "no_new": bool(d.get("no_new_heavy")),
-            "lv": d.get("level", 10), "cap": d.get("cpu_cap"), "max_use": max_use(), "apps": list(getattr(HS, "APPS", ["FusionStitch", "SortCut"])),
+            "lv": d.get("level", 10), "cap": d.get("cpu_cap"), "max_use": max_use(), "max_only": bool(core.cfg("max_only")), "apps": list(getattr(HS, "APPS", ["FusionStitch", "SortCut"])),
             "members": P.get("members"), "boss": P.get("boss"), "boss_cap": P.get("boss_cap"), "others_cap": P.get("others_cap"),
             "reserve_when": P.get("reserve_when", "active"), "stalled": d.get("stalled") or [],
             "stall_min": P.get("stall_min", 4), "gpu": _gpu()}
@@ -269,6 +274,9 @@ def act(body: dict) -> dict:
         h = float(body["boost"])
         core.set_cfg("hs_boost_until", time.time() + h * 3600 if h > 0 else 0)
         msg.append(f"⏩ 這邊先跑 {h:g} 小時" if h > 0 else "取消「這邊先跑」")
+    if body.get("max_only") is not None:
+        core.set_cfg("max_only", bool(body["max_only"]))
+        msg.append("只聽「最多用到」拉桿：" + ("開（其他分配規則不管）" if body["max_only"] else "關"))
     if body.get("max_use") is not None:
         v = max(30, min(95, int(float(body["max_use"]))))
         core.set_cfg("max_use", v)

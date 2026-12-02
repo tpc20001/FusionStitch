@@ -1657,6 +1657,8 @@ def run_video(job: Job):
                     os.replace(tmp, part_path(k))
                     try:
                         el_ = time.time() - tm_["t0"]
+                        job.tm_last = {"read": tm_["read"], "gpu": tm_["gpu"], "put": tm_["put"], "el": el_,
+                                       "fps": written / max(el_, 1e-6), "workers": n_workers, "t": time.time()}
                         core.log(f"⏱ #{job.id} 第 {k + 1}/{n_parts} 段：{written} 格 {el_:.1f} 秒（{written / max(el_, 1e-6):.1f} 格/秒）"
                                  f"｜讀原檔 {tm_['read']:.1f}、拼接 {tm_['gpu']:.1f}、等編碼 {tm_['put']:.1f}、"
                                  f"其他 {max(0.0, el_ - tm_['read'] - tm_['gpu'] - tm_['put']):.1f} 秒｜同時 {n_workers} 段", "job_log.txt")

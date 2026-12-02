@@ -211,7 +211,7 @@ video{width:100%;border-radius:8px;background:#000;margin-top:6px}
 .lvb .lvbars{display:inline-flex;align-items:flex-end;gap:1.5px;height:16px}.lvb .lvbars i{width:3px;border-radius:1px;background:rgba(127,140,160,.35)}.lvb .lvbars i.on{background:var(--lc)}.lvb.off{--lc:#7f8a99}
 .lvm{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px}
 .lvm>div{background:#151a21;color:#e8edf3;border:1px solid #252c35;border-radius:16px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:14px 16px;box-sizing:border-box}
-.lvm h3{margin:0 0 4px;font-size:16px}.lvm .lvbig{font-size:28px;font-weight:800}.lvm table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0}
+.lvm .lvoff{opacity:.38;pointer-events:none;filter:grayscale(1)}.lvm h3{margin:0 0 4px;font-size:16px}.lvm .lvbig{font-size:28px;font-weight:800}.lvm table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0}
 .lvm td,.lvm th{padding:5px;border-bottom:1px solid rgba(127,140,160,.18);text-align:left}.lvm .lvmu{opacity:.7;font-size:12px;line-height:1.5}
 .lvm .lvrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0;font-size:13px}.lvm select{font:inherit;padding:4px 8px;border-radius:8px;background:#0e151d;color:#e8edf3;border:1px solid #2b3440}.lvm .lvx{float:right;border:0;background:none;color:inherit;font-size:20px;cursor:pointer;opacity:.7}
 .ogrid{display:grid;grid-template-columns:1fr;gap:10px;padding:0 10px 90px}@media(min-width:600px){.ogrid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(min-width:950px){.ogrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -855,6 +855,8 @@ function lvBody(box){const v=LVV||{};const P=v.peers||[];const W={0:"閒著",1:"
 <div style="margin:4px 0">${esc(v.why||"")}</div>${(v.stalled||[]).length?`<div style="margin:4px 0;color:#ff9f43">⚠ ${v.stalled.map(x=>esc(x.name)+"："+esc(x.why)).join("、")} → 當作卡住，大家照常全力跑</div>`:""}<div class="lvmu">顯示卡現在 ${v.gpu==null?"—":Math.round(v.gpu)+"%"}</div>
 <div class="lvrow"><span>🔝 FusionStitch 最多用到</span><input type="range" min="30" max="95" step="5" value="${v.max_use||95}" data-lvk="max_use" style="flex:1;min-width:120px"><b data-lvmu>${v.max_use||95}%</b></div>
 <div class="lvmu" style="margin:-2px 0 6px">最高 95%：至少留 5% 給電腦，畫面、關程式都還按得動，不會整台卡死</div>
+<div class="lvrow"><label style="font-weight:800"><input type="checkbox" data-lvk="max_only" ${v.max_only?"checked":""}> ☑ 只聽這個拉桿（不跟別的程式分配、不讓路；下面的設定都不管）</label></div>
+<div class="${v.max_only?"lvoff":""}">
 <div class="lvrow"><label><input type="checkbox" data-lvk="on" ${v.on?"checked":""}> 🤝 握手（跟這台電腦上的程式互相分配效能）</label></div>
 <b style="font-size:13px">✅ 這台電腦有誰參與（沒在這台跑的不要勾）</b><table>${rows}</table>
 <div class="lvrow"><span>⚖ FusionStitch : SortCut</span><input type="range" min="1" max="9" step="1" value="${sh}" data-lvk="share" style="flex:1;min-width:120px"><b data-lvsv>${sh*10} : ${100-sh*10}</b></div>
@@ -865,7 +867,7 @@ function lvBody(box){const v=LVV||{};const P=v.peers||[];const W={0:"閒著",1:"
 <div class="lvrow"><label>👑 幾分鐘沒進度算卡住 <select data-lvk="stall_min">${[2,3,4,5,8,10,15].map(x=>`<option ${x===Math.round(v.stall_min||4)?"selected":""}>${x}</option>`).join("")}</select> 分</label></div>
 <div class="lvrow"><label>這邊的優先 <select data-lvk="prio">${[...Array(11)].map((_,i)=>`<option value="${i}" ${i===(v.prio??5)?"selected":""}>${i}${i===5?"（一樣）":i>5?"（這邊先）":"（對方先）"}</option>`).join("")}</select></label>
  ${left>0?`<button class="pill" data-lvb="0">取消先跑（剩 ${Math.ceil(left/60)} 分）</button>`:`<button class="pill" data-lvb="1">⏩ 這邊先跑 1 小時</button>`}</div>
-<p class="lvmu">有工作就全力跑：FusionStitch 和 SortCut 都在忙 → 照分配（沒人用電腦 50/50、你在用 45/45）；只有一個在忙 → 它用 100%（你在用 ${100-(v.reserve||0)}%）；${esc((v.boss||[]).join("、"))} 真的在跑 → 它 ${Math.round(v.boss_cap||80)}%、其他 ${Math.round(v.others_cap||5)}%；它 ${Math.round(v.stall_min||4)} 分鐘沒進度（顯示卡沒在動）→ 不讓了。設定三個程式共用，哪邊改都一樣。規則第 ${v.rules} 版${v.rules_from==="lib"?"（別的程式提供的新版）":""}。${v.err?`<br><span style="color:#ff6b6b">${esc(v.err)}</span>`:""}</p>`;}
+<p class="lvmu">有工作就全力跑：FusionStitch 和 SortCut 都在忙 → 照分配（沒人用電腦 50/50、你在用 45/45）；只有一個在忙 → 它用 100%（你在用 ${100-(v.reserve||0)}%）；${esc((v.boss||[]).join("、"))} 真的在跑 → 它 ${Math.round(v.boss_cap||80)}%、其他 ${Math.round(v.others_cap||5)}%；它 ${Math.round(v.stall_min||4)} 分鐘沒進度（顯示卡沒在動）→ 不讓了。設定三個程式共用，哪邊改都一樣。規則第 ${v.rules} 版${v.rules_from==="lib"?"（別的程式提供的新版）":""}。${v.err?`<br><span style="color:#ff6b6b">${esc(v.err)}</span>`:""}</p></div>`;}
 function lvOpen(){let m=$("#lvm");if(m){m.remove();return;}m=document.createElement("div");m.className="lvm";m.id="lvm";m.innerHTML="<div></div>";document.body.appendChild(m);lvBody(m.firstElementChild);
   m.addEventListener("click",async e=>{if(e.target===m||e.target.closest("[data-lvx]")){m.remove();return;}const b=e.target.closest("[data-lvb]");if(b){await act("/api/hs",{boost:+b.dataset.lvb});lvTick();}});
   m.addEventListener("input",e=>{const t=e.target;if(t.dataset.lvk==="share"){const o=m.querySelector("[data-lvsv]");if(o)o.textContent=`${t.value*10} : ${100-t.value*10}`;}
@@ -969,6 +971,15 @@ function pfDetail(P,k){const g=(P.gpus||[])[0]||{},it=[];
   else if(k.startsWith("disk:")){const d=(P.drives||[]).find(x=>"disk:"+x.d===k)||{};it.push(["忙碌",Math.round(d.busy||0)+"%"],["讀",fmtR(d.rd)],["寫",fmtR(d.wr)],["剩餘",d.free!=null?fmtB(d.free):"—"],["總共",d.total!=null?fmtB(d.total):"—"]);}
   else if(k==="fps"&&P.job)it.push(["工作",esc(P.job.title)],["速度",P.job.fps.toFixed(1)+" fps"],["進度",(P.job.progress*100).toFixed(1)+"%"],["剩下",fd(P.job.eta)]);
   return it.map(([a,b])=>`<div><span>${a}</span><b>${b}</b></div>`).join("");}
+const PFDO=[["cpu","CPU","讀原檔、搬畫面、分析、收尾"],["dec","NVDEC（解碼）","把原始影片解開成畫面"],["gpu","GPU 3D（拼接）","前後鏡頭貼成 360、調色、防震"],["enc","NVENC（編碼）","把拼好的畫面壓成 H.265"],["vram","顯示記憶體","拼接畫面暫存＋編碼器"],["disk","硬碟","讀素材、寫暫存和成品"]];
+function pfDoing(P){const D=P.doing;if(!D)return "";const any=PFDO.some(([k])=>(D[k]||[]).length);
+  return `<section class="ssec"><h3>🔎 FusionStitch 現在在做什麼</h3>${any?"":'<div class="snote">現在沒有在轉檔或背景工作（上面的使用率是整台電腦的，可能是別的程式）</div>'}
+<div style="display:grid;gap:6px">${PFDO.map(([k,t,def])=>{const L=D[k]||[];return `<div style="display:flex;gap:8px;align-items:flex-start;font-size:13px"><b style="flex:none;width:118px;color:${PFC[k]||"#9aa"}">${t}</b><span style="flex:1;min-width:0">${L.length?L.map(x=>`<div>${esc(x)}</div>`).join(""):`<span style="color:var(--sub)">沒在用（平常負責：${def}）</span>`}</span></div>`;}).join("")}</div></section>`;}
+function pfProcs(P){const L=P.procs;if(!L)return "";
+  return `<section class="ssec"><h3>⚙ 工作管理員裡的 ffmpeg 是在做什麼</h3><div class="snote" style="margin-bottom:6px">這個程式開的 ffmpeg.exe／ffprobe.exe，每一個在做的事（CPU ％ 跟工作管理員一樣，是整台電腦的）</div>
+${L.length?`<div style="display:grid;gap:5px;font-size:13px">${L.map(x=>`<div style="display:flex;gap:8px"><b style="flex:none;width:64px;text-align:right;color:#4dc9ff">${x.cpu==null?"…":x.cpu.toFixed(1)+"%"}</b><span style="flex:1;min-width:0">${esc(x.role)}<small style="color:var(--sub)"> · ${esc(x.name)} PID ${x.pid} · ${fmtB(x.mem)}</small></span></div>`).join("")}</div>`:'<div class="snote">現在沒有 ffmpeg 在跑</div>'}</section>`;}
+function pfWhy(P){const W=P.why;if(!W||!W.length)return "";const C={warn:"#ffb347",ok:"#45d483",info:"var(--text)"};
+  return `<section class="ssec"><h3>⚡ 為什麼沒有跑到 100%</h3><div style="display:grid;gap:8px;font-size:13px;line-height:1.55">${W.map(x=>`<div style="color:${C[x.lv]||C.info}">${esc(x.t)}</div>`).join("")}</div></section>`;}
 function pfRender(host){const P=S.pf;if(!P||!host||!host.isConnected)return;const tiles=pfTiles(P);if(!S.pfSel||!tiles.find(t=>t.k===S.pfSel))S.pfSel=tiles[0].k;const sel=tiles.find(t=>t.k===S.pfSel);
   const keepY=host.scrollTop,g=(P.gpus||[])[0]||{};
   const temps=[["顯示卡",g.temp]];
@@ -976,7 +987,7 @@ function pfRender(host){const P=S.pf;if(!P||!host||!host.isConnected)return;cons
 <section class="ssec pfbig"><div class="pfhd"><b style="color:${pfSeries(P,sel.k).c}">${esc(sel.t)}</b><span>${sel.v}</span></div><canvas id="pfc" class="pfcv"></canvas>
 <div class="pfax"><span>3 分鐘</span><span>${sel.k.startsWith("disk:")?"MB/s（讀＋寫）":sel.k==="fps"?"fps":"0–100%"}</span><span>現在</span></div><div class="pfdt">${pfDetail(P,sel.k)}</div></section>
 <div class="pft">${tiles.map(t=>`<button class="pftl${t.k===S.pfSel?" on":""}" data-k="${t.k}"><canvas></canvas><div><b>${esc(t.t)}</b><span>${t.v}</span><small>${t.sub||""}</small></div></button>`).join("")}</div>
-<section class="ssec"><h3>🌡 溫度</h3><div class="pftemp">${temps.map(([n,t])=>`<div><span>${n}</span><b class="${t==null?"":t>=80?"hot":t>=50?"warm":""}">${t==null?"—":Math.round(t)+"°C"}</b></div>`).join("")}</div></section>
+${pfDoing(P)}${pfProcs(P)}${pfWhy(P)}<section class="ssec"><h3>🌡 溫度</h3><div class="pftemp">${temps.map(([n,t])=>`<div><span>${n}</span><b class="${t==null?"":t>=80?"hot":t>=50?"warm":""}">${t==null?"—":Math.round(t)+"°C"}</b></div>`).join("")}</div></section>
 <section class="ssec"><h3>💾 容量</h3><div class="stg">${(P.drives||[]).filter(d=>d.total).map(d=>{const pu=Math.round((1-d.free/d.total)*100);return `<div class="sttl ${pu>=90?"bad":pu>=75?"warn":""}"><b>💽 ${esc(d.d)}</b><span>剩 ${fmtB(d.free)}</span><i><u style="width:${pu}%"></u></i><small>已用 ${pu}% · 共 ${fmtB(d.total)}</small></div>`;}).join("")||'<div class="snote">讀取中…</div>'}</div></section>`;
   host.scrollTop=keepY;pfDraw(host.querySelector("#pfc"),pfSeries(P,sel.k),true);
   host.querySelectorAll(".pftl").forEach(b=>{pfDraw(b.querySelector("canvas"),pfSeries(P,b.dataset.k),false);b.onclick=()=>{S.pfSel=b.dataset.k;pfRender(host);};});}
