@@ -914,11 +914,11 @@ const REP={folder:"",sel:new Set(),t:0};
 async function drawRep(sb){clearTimeout(REP.t);if(!sb.isConnected)return;let d;
   try{d=await post("/api/repair",{folder:REP.folder});}catch(e){sb.innerHTML=offline;REP.t=setTimeout(()=>drawRep(sb),6000);return;}
   REP.folder=d.folder||REP.folder;const cs=d.clips||[];const ids=new Set(cs.map(c=>c.id));[...REP.sel].forEach(i=>{if(!ids.has(i))REP.sel.delete(i);});
-  const ST={"":"還沒分析",analysing:"分析中…",ok:"✔ 好的",fixable:"🩹 可以修",fixing:"剪接中…",fixed:"✔ 修好了",bad:"✖ 沒有可留的",cant:"✖ 修不了"};
+  const ST={"":"還沒分析",analysing:"分析中…",ok:"✔ 好的",fixable:"🩹 可以修",fixing:"剪接中…",fixed:"✔ 修好了",bad:"✖ 沒有可留的",cant:"✖ 修不了",rescue:"🛟 可以撈回影像"};
   const bar=c=>{if(!c.dur)return "";const seg=(a,b,col)=>`<i style="position:absolute;left:${a/c.dur*100}%;width:${Math.max(.4,(b-a)/c.dur*100)}%;top:0;bottom:0;background:${col}"></i>`;
     return `<div style="position:relative;height:10px;border-radius:5px;background:#203a2a;overflow:hidden;margin:4px 0">${c.good.map(([a,b])=>seg(a,b,"#2f9e5a")).join("")}${c.bad.map(([a,b])=>seg(a,b,"#e5394a")).join("")}</div><small class="snote">綠＝留下、紅＝拿掉（${fd(c.dur)}）</small>`;};
   const n=REP.sel.size,anyFixed=cs.some(c=>c.state==="fixed");
-  sb.innerHTML=`<h2 class="stt">🩹 修復專區</h2><div class="snote" style="margin:0 2px 10px">拍攝時壞掉的影片（通常在 fail 資料夾）：把前、後鏡頭完整讀一遍，找出壞掉的那幾秒（前後多拿掉 1 秒，幾格壞也整塊拿掉，看起來才順），好的部分不重新壓縮直接剪出來、接成同一支，放在這個資料夾裡的「repaired」。原始檔不會動。後面整段壞掉就只留前面好的；檔案打不開（錄影中沒電／拔卡、索引不見）這裡修不了。修好的沒有陀螺儀資料（防震）。</div>
+  sb.innerHTML=`<h2 class="stt">🩹 修復專區</h2><div class="snote" style="margin:0 2px 10px">拍攝時壞掉的影片（通常在 fail 資料夾）：把前、後鏡頭完整讀一遍，找出壞掉的那幾秒（前後多拿掉 1 秒，幾格壞也整塊拿掉，看起來才順），好的部分不重新壓縮直接剪出來、接成同一支，放在這個資料夾裡的「repaired」。原始檔不會動。後面整段壞掉就只留前面好的；檔案打不開（錄影中沒電／拔卡、索引不見）的，會用同一個資料夾裡另一支好的影片當參考，把影像撈回來（沒有聲音）。修好的沒有陀螺儀資料（防震）。</div>
 <section class="ssec"><div class="si"><b>資料夾</b><div style="word-break:break-all;margin:4px 0">${esc(REP.folder||"尚未選擇")}</div><button class="btn" id="rpPick">📁 選擇資料夾（例：日期資料夾\\fail）</button></div></section>
 ${REP.folder?`<section class="ssec"><h3>影片（${cs.length}）</h3>
 ${d.busy?`<div class="umsg">${esc(d.cur||"處理中…")}</div><div class="ubar"><i style="width:${Math.round((d.frac||0)*100)}%"></i></div>`:""}${d.msg?`<div class="umsg ubad">${esc(d.msg)}</div>`:""}

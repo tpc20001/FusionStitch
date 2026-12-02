@@ -193,7 +193,13 @@ def analyse_one(c: dict) -> dict:
         oe = res[0]["open_err"] or res[1]["open_err"]
         if oe:
             if i == 0:
-                r.update(state="cant", msg=f"打不開（{oe}）：檔案結尾的索引不見了（多半是錄影中沒電／拔卡），這裡修不了")
+                ref_ = _find_ref(c)
+                if ref_:
+                    r.update(state="rescue", msg=f"打不開（{oe}）：檔案結尾的索引不見了（多半是錄影中沒電／拔卡）。"
+                                                 f"可以用同一台相機的 {os.path.basename(ref_[0])} 當參考，把影像撈回來（沒有聲音）→ 按「修復」")
+                else:
+                    r.update(state="cant", msg=f"打不開（{oe}）：檔案結尾的索引不見了（多半是錄影中沒電／拔卡）；"
+                                               "同一個資料夾找不到可以當參考的好檔，修不了")
                 return r
             bad_all.append((off, off + 1e9))           # 後面的章節打不開：從這裡之後都不要
             break
@@ -248,8 +254,12 @@ def _cut(src: str, t0: float, t1: float, dst: str, video: bool) -> bool:
 def fix_one(c: dict, base: str | None = None) -> dict:
     """好區段剪出來 → repaired\\100GFRNT\\GPFR<num>.MP4、GF01<num>.MP4…（後鏡頭、WAV 一樣）."""
     r = _S["clips"].get(c["id"]) or {}
+    if r.get("state") == "rescue":
+        return _rescue_then_fix(c, base)
     if r.get("state") != "fixable":
         r = analyse_one(c)
+        if r.get("state") == "rescue":
+            return _rescue_then_fix(c, base)
         if r.get("state") != "fixable":
             return r
     r.update(state="fixing", msg="剪接中…")
@@ -363,11 +373,14 @@ def auto(c: dict) -> dict | None:
     if not top or not c.get("complete"):
         return None
     r = analyse_one(c)
-    if r.get("state") != "fixable":
+    base = os.path.join(top, OUT)
+    if r.get("state") == "rescue":
+        r = _rescue_then_fix(c, base)              # 檔案索引不見：用參考檔撈影像再剪
+    elif r.get("state") != "fixable":
         core.log(f"repair auto GP{c.get('num')}: {r.get('msg')}", "job_log.txt")
         return None
-    base = os.path.join(top, OUT)
-    r = fix_one(c, base)
+    else:
+        r = fix_one(c, base)
     if r.get("state") != "fixed":
         return None
     cs = [x for x in clips_mod.scan(base) if x.get("kind") == "video" and x.get("num") == c.get("num")]
@@ -377,3 +390,246 @@ def auto(c: dict) -> dict | None:
     out["repair_msg"] = r.get("msg", "")
     out["repair_cut"] = round(float(r.get("dur") or 0) - sum(b - a for a, b in r.get("good") or []), 1)
     return out
+
+
+# ---------------------------------------------------------------- 打不開的檔（索引 moov 不見）：用參考檔救影像
+def _boxes(f, start=0, end=None):
+    """頂層 box：[(type, 開始, 內容開始, 結束)]（mdat 沒寫完的大小 0 → 到檔尾）."""
+    out = []
+    pos = start
+    if end is None:
+        f.seek(0, 2)
+        end = f.tell()
+    while pos + 8 <= end:
+        f.seek(pos)
+        h = f.read(16)
+        size = int.from_bytes(h[:4], "big")
+        typ = h[4:8].decode("latin-1", "replace")
+        hdr = 8
+        if size == 1:
+            size = int.from_bytes(h[8:16], "big")
+            hdr = 16
+        elif size == 0:
+            size = end - pos
+        if size < hdr or not typ.isprintable():
+            break
+        out.append((typ, pos, pos + hdr, min(end, pos + size)))
+        pos += size
+    return out
+
+
+def _ref_params(ref: str) -> dict:
+    """參考檔：編碼（h264／hevc）、每秒格數、參數集（SPS／PPS／VPS，Annex B）."""
+    r = subprocess.run([ff.FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=codec_name,r_frame_rate", "-of", "json", ref], capture_output=True, timeout=60,
+                       creationflags=ff.NO_WINDOW)
+    st = (json.loads(r.stdout.decode("utf-8", "ignore") or "{}").get("streams") or [{}])[0]
+    codec = st.get("codec_name", "h264")
+    rate = st.get("r_frame_rate", "30000/1001")
+    bsf = "hevc_mp4toannexb" if codec == "hevc" else "h264_mp4toannexb"
+    r = subprocess.run([ff.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", ref, "-map", "0:v:0", "-c", "copy",
+                        "-bsf:v", bsf, "-frames:v", "1", "-f", codec, "-"], capture_output=True, timeout=120,
+                       creationflags=ff.NO_WINDOW)
+    data = r.stdout
+    ps = b""
+    for nal in data.split(b"\x00\x00\x00\x01")[1:]:
+        t = ((nal[0] >> 1) & 0x3F) if codec == "hevc" else (nal[0] & 0x1F)
+        if (codec == "hevc" and t in (32, 33, 34)) or (codec != "hevc" and t in (7, 8)):
+            ps += b"\x00\x00\x00\x01" + nal.rstrip(b"\x00")
+    return {"codec": codec, "rate": rate, "ps": ps}
+
+
+def _nal_ok(b: bytes, o: int, codec: str, limit: int) -> int:
+    """b[o:] 看起來是一個「長度＋NAL」嗎？是 → 回傳這一個 NAL 的總長；不是 → 0."""
+    if o + 5 > len(b):
+        return 0
+    L = int.from_bytes(b[o:o + 4], "big")
+    if L < 2 or L > limit:
+        return 0
+    h = b[o + 4]
+    if h & 0x80:
+        return 0
+    if codec == "hevc":
+        t = (h >> 1) & 0x3F
+        if t > 40 or (b[o + 5] & 0x07) == 0 or b[o + 5] >> 3:
+            return 0
+        if (32 <= t <= 34 and L > 1024) or (t in (35, 39, 40) and L > 1 << 16) or (21 < t < 32):
+            return 0
+    else:
+        t = h & 0x1F
+        if t not in (1, 5, 6, 7, 8, 9):
+            return 0
+        if t == 5 and (h & 0x60) == 0:
+            return 0
+        if (t in (7, 8) and L > 1024) or (t == 6 and L > 1 << 16) or (t == 9 and L > 16):
+            return 0
+    return 4 + L
+
+
+def _med(xs: list) -> float:
+    return sorted(xs)[len(xs) // 2] if xs else 0.0
+
+
+def _first_slice(b: bytes, o: int, codec: str) -> bool:
+    """影像格而且是一張畫面的第一片（H.264 first_mb_in_slice＝0／HEVC first_slice_segment_in_pic_flag）."""
+    if o + 7 > len(b) or not _vcl_end(b, o, codec):
+        return False
+    return bool(b[o + (6 if codec == "hevc" else 5)] & 0x80)
+
+
+def _vcl_end(b: bytes, o: int, codec: str) -> bool:
+    """o 是一個影像格（不是參數集）."""
+    h = b[o + 4]
+    t = ((h >> 1) & 0x3F) if codec == "hevc" else (h & 0x1F)
+    return (codec == "hevc" and t < 32) or (codec != "hevc" and t in (1, 5))
+
+
+def rescue(path: str, ref: str, out_mp4: str, progress=None) -> dict:
+    """moov 不見的 GoPro 檔：從 mdat 裡把影像 NAL 一個一個撈出來（中間的聲音、陀螺儀資料跳過），
+    接上參考檔的參數集，包成新的 MP4（只有影像，沒有聲音）. → {ok, frames, seconds, msg}."""
+    rp = _ref_params(ref)
+    codec = rp["codec"]
+    if not rp["ps"]:
+        return {"ok": False, "msg": "參考檔讀不到編碼參數"}
+    limit = 6 << 20
+    tmp = out_mp4 + ".es"
+    n_vcl = 0
+    sizes: list = []
+    with open(path, "rb") as f:
+        bx = _boxes(f)
+        md = next((x for x in bx if x[0] == "mdat"), None)
+        if md is None:
+            return {"ok": False, "msg": "檔案裡找不到影像資料（mdat）"}
+        start, end = md[2], md[3]
+        total = max(1, end - start)
+        with open(tmp, "wb") as o:
+            o.write(rp["ps"])
+            pos = start
+            CH = 64 << 20
+            carry = b""
+            base = start
+            while base < end:
+                f.seek(base)
+                b = carry + f.read(min(CH, end - base))
+                bstart = base - len(carry)
+                i = 0
+                n = len(b)
+                while i + 5 <= n:
+                    k = _nal_ok(b, i, codec, limit)
+                    if k:
+                        nxt = i + k
+                        if nxt + 5 > n and bstart + n < end:
+                            break                                  # 這一個（或下一個的開頭）跨到下一區塊：下一輪再看
+                        # 下一個也要像 NAL（或剛好到底），才相信這一個（聲音資料偶爾也會像）
+                        k2 = _nal_ok(b, nxt, codec, limit) if bstart + nxt < end else 0
+                        if k2 and nxt + k2 + 5 <= n and bstart + nxt + k2 < end:
+                            # 再往下看一個：連續三個都像才相信（聲音資料偶爾會剛好像一個）；
+                            # 下下一個不像也可以，只要下一個是影像格（一個區塊的最後一格後面接聲音）
+                            k2 = _nal_ok(b, nxt + k2, codec, limit) or (k2 if _vcl_end(b, nxt, codec) else 0)
+                        if not k2 and bstart + nxt < end and _first_slice(b, i, codec) and k <= max(256 << 10, 3 * _med(sizes)):
+                            k2 = -1                     # 一格影像後面直接接聲音（每格交錯的檔）：開頭像、大小合理就收
+                        cap_ = max(256 << 10, 3 * _med(sizes))
+                        if bstart + nxt >= end and k > cap_:
+                            k2 = 0                      # 一下子跳到檔尾之後：多半是假的（真的最後一格不會這麼大）
+                        elif bstart + nxt >= end:
+                            k2 = -1
+                        if k2:
+                            h = b[i + 4]
+                            t = ((h >> 1) & 0x3F) if codec == "hevc" else (h & 0x1F)
+                            if (codec == "hevc" and t < 32) or (codec != "hevc" and t in (1, 5)):
+                                n_vcl += 1
+                                sizes.append(k)
+                                if len(sizes) > 200:
+                                    del sizes[:100]
+                            if not ((codec == "hevc" and t in (32, 33, 34)) or (codec != "hevc" and t in (7, 8))):
+                                o.write(b"\x00\x00\x00\x01")
+                                o.write(b[i + 4:i + k])
+                            i = nxt
+                            continue
+                    i += 1
+                carry = b[i:]
+                base = bstart + n
+                if len(carry) > limit + 8:                   # 一大段都不像：丟掉
+                    carry = b""
+                if progress:
+                    progress(min(1.0, (base - start) / total))
+                if _S.get("stop"):
+                    break
+    if n_vcl < 30:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return {"ok": False, "msg": f"只撈到 {n_vcl} 格，救不回來"}
+    r = subprocess.run([ff.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-r", rp["rate"], "-f", codec,
+                        "-i", tmp, "-c", "copy", "-movflags", "+faststart", out_mp4], capture_output=True, timeout=3600,
+                       creationflags=ff.NO_WINDOW)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+    if r.returncode != 0 or not os.path.exists(out_mp4):
+        return {"ok": False, "msg": "包成 MP4 失敗：" + r.stderr.decode("utf-8", "ignore")[-200:]}
+    d = _probe_dur(out_mp4)
+    return {"ok": True, "frames": n_vcl, "seconds": d, "msg": f"救回 {d:.0f} 秒影像（沒有聲音）"}
+
+
+
+def _find_ref(c: dict):
+    """同一個資料夾（或上一層）裡另一支打得開的完整影片：(前鏡頭檔, 後鏡頭檔)."""
+    import clips as clips_mod
+    import srcrec
+    top = srcrec.top_of_clip(c)
+    for folder in (top, os.path.dirname(top)):
+        try:
+            cs = [x for x in clips_mod.scan(folder) if x.get("kind") == "video" and x.get("complete") and x["num"] != c["num"]]
+        except Exception:
+            continue
+        for x in cs[:12]:
+            if not _open_err(x["front"][0]) and not _open_err(x["back"][0]):
+                return x["front"][0], x["back"][0]
+    return None
+
+
+def _rescue_then_fix(c: dict, base: str | None = None) -> dict:
+    """索引不見的章節：先用參考檔撈出影像，再照一般的方式找壞處、剪接."""
+    r = _S["clips"].setdefault(c["id"], {})
+    ref = _find_ref(c)
+    if not ref:
+        r.update(state="cant", msg="找不到可以當參考的好檔")
+        return r
+    base = base or os.path.join(_S["folder"], OUT)
+    rdir = os.path.join(base, "_rescue")
+    os.makedirs(rdir, exist_ok=True)
+    nc = dict(c, front=list(c["front"]), back=list(c["back"]), wavs=list(c.get("wavs") or []))
+    got = []
+    for i in range(len(c["front"])):
+        for key, refp in (("front", ref[0]), ("back", ref[1])):
+            src = c[key][i]
+            if not _open_err(src):
+                continue
+            r.update(state="fixing", msg=f"用參考檔撈第 {i + 1} 章{'前' if key == 'front' else '後'}鏡頭的影像…")
+            _S["cur"] = f"{c['name']}：撈影像（第 {i + 1} 章 {'前' if key == 'front' else '後'}鏡頭）"
+            out = os.path.join(rdir, os.path.basename(src))
+            res = rescue(src, refp, out, progress=lambda x: _S.__setitem__("frac", x))
+            if not res.get("ok"):
+                r.update(state="cant", msg=f"撈不回來：{res.get('msg')}")
+                return r
+            nc[key][i] = out
+            got.append(res)
+    _S["clips"][c["id"]] = r = {"state": "", "msg": ""}
+    r2 = analyse_one(nc)
+    if r2.get("state") == "ok":                      # 撈回來的整支都好：整段當好的，照樣剪到 repaired
+        r2.update(state="fixable", good=[[0.0, r2.get("dur", 0)]], bad=[])
+    _S["clips"][nc["id"]] = r2
+    if r2.get("state") != "fixable":
+        return r2
+    r3 = fix_one(nc, base)
+    try:
+        import shutil
+        shutil.rmtree(rdir, ignore_errors=True)
+    except Exception:
+        pass
+    if r3.get("state") == "fixed":
+        r3["msg"] = "撈回影像（沒有聲音）＋" + r3.get("msg", "")
+    return r3
