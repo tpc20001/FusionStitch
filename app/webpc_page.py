@@ -258,6 +258,7 @@ async function J(p){const r=await fetch(B+p,{cache:"no-store"});if(r.status===40
 async function post(p,d){const r=await fetch(B+p,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(d||{})});if(r.status===401){location.reload();throw 0;}let j={};try{j=await r.json();}catch(e){}return j;}
 async function act(p,d){let j;try{j=await post(p,d);}catch(e){toast("✖ 連不到電腦");return {};}if(j&&j.message)toast((j.ok===false?"✖ ":"✔ ")+j.message);return j||{};}
 function toast(t,ms){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(e._t);e._t=setTimeout(()=>e.style.display="none",ms||2600);}
+function onView(a){return ((location.hash||"#quick").slice(1).split("/")[0]||"quick")===a;}
 function later(fn,ms){clearTimeout(S.timer);S.timer=setTimeout(()=>{if(document.hidden){S.pending=fn;return;}fn();},ms);}
 document.addEventListener("visibilitychange",()=>{if(document.hidden)return;if(S.pending){const f=S.pending;S.pending=null;f();}});
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{location.hash=b.dataset.t;});
@@ -341,7 +342,7 @@ ${d.groups.map(gr=>{const cs=gr.clips;return `<div class="qkCatH" style="color:#
       t.disabled=true;t.textContent="搬移中…";await act("/api/quick/multi/fail",{mids:[...MS.sel]});MS.sel.clear();multiTick(true);return;}};
   if(keep){}}
 async function viewQuick(){$("#clk").textContent="";const host=V();if(!S.qk)host.innerHTML='<div class="empty">讀取中…</div>';
-  let d;try{d=await J("/api/quick");}catch(e){if(!S.qk)host.innerHTML=offline;later(viewQuick,6000);return;}
+  let d;try{d=await J("/api/quick");}catch(e){if(!onView("quick"))return;if(!S.qk)host.innerHTML=offline;later(viewQuick,6000);return;}
   if(location.hash&&location.hash!=="#quick")return;
   const sig=JSON.stringify([d.folder,d.dirs,d.recent,d.clips.map(c=>[c.id,c.status,c.duration,c.time,c.problem?c.problem.cat:"",Math.round((c.est||0)/1e8),c.done?1:0]),d.est_basis,d.out_drive?Math.round(d.out_drive.free/1e9):0,d.out,d.out_mode,d.tip,d.relay,d.relay_on,d.preset]);
   const same=S.qk&&S.qkSig===sig&&document.getElementById("qkJobs");S.qk=d;S.qkSig=sig;
@@ -522,7 +523,8 @@ ${row("s0","備用 1",cur.spares[0],"未設定")}${row("s1","備用 2",cur.spare
     const start=k==="dest"?(cur.dest||bs[0].dest_dir||""):(cur.spares[k==="s0"?0:1]||"");
     pickDir(k==="dest"?"成品資料夾":"備用資料夾"+(k==="s0"?" 1":" 2"),start,v=>apply(v));};}
 async function viewQueue(){const host=V();if(!S.q)host.innerHTML='<div class="empty">讀取中…</div>';
-  let d;try{d=await J("/api/queue");}catch(e){if(!S.q)host.innerHTML=offline;later(viewQueue,3000);return;}S.q=d;if(!host.isConnected)return;
+  if(!onView("queue"))return;
+  let d;try{d=await J("/api/queue");}catch(e){if(!onView("queue"))return;if(!S.q)host.innerHTML=offline;later(viewQueue,3000);return;}if(!onView("queue"))return;S.q=d;if(!host.isConnected)return;
   const run=d.jobs.find(j=>j.status==="running");$("#clk").textContent=run?`▶ ${run.fps.toFixed(1)} fps · 剩 ${fd(run.eta)}`:"閒置";
   const A=[["none","不做任何事"],["sleep","睡眠"],["shutdown","關機"]];
   let h=`<div class="stk"><div class="g2"><button class="pill" data-qa="pause" style="text-align:center">⏸ 全部暫停</button><button class="pill" data-qa="resume" style="text-align:center">▶ 全部繼續</button><button class="pill" data-qa="retry" style="text-align:center">↻ 失敗全部重試</button><button class="pill" data-qa="clear" style="text-align:center">清除已完成</button></div>
@@ -788,7 +790,7 @@ return {open,close};})();
 let OUTSEL=null;
 async function viewOuts(){$("#clk").textContent="";const host=V();if(OUTSEL===null)OUTSEL=lsGet("fs_outdir","");
   if(!host.querySelector("#oLst"))host.innerHTML='<div class="empty">讀取中…</div>';
-  let d;try{d=await J("/api/outputs?dir="+encodeURIComponent(OUTSEL));}catch(e){host.innerHTML=offline;return;}
+  let d;try{d=await J("/api/outputs?dir="+encodeURIComponent(OUTSEL));}catch(e){if(onView("outs"))host.innerHTML=offline;return;}if(!onView("outs"))return;
   if(OUTSEL!==""&&!d.folders.some(f=>String(f.i)===OUTSEL)){OUTSEL="";lsSet("fs_outdir","");return viewOuts();}
   if(OUTSEL==="")lsSet("fs_outs_seen",String(d.items.length?d.items[0].mtime:0));if($("#no"))$("#no").hidden=true;
   const fname=i=>{const f=d.folders.find(x=>x.i===i);return f?f.name:"";};
