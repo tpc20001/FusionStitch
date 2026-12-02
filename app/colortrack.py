@@ -139,6 +139,8 @@ def analyse(clip: dict, params: dict, interval: float = 3.0, smooth: float = 6.0
         pass
     samples = None
     try:                                       # ⚡ 一次讀完：前、後鏡頭各開一個解碼器，順著影片每隔幾秒拿一張
+        if core.cfg("safe_mode"):
+            raise RuntimeError("安全模式")
         samples, times = _sequential(tf, tb, times, off, sw, sh, full, sample, cancel)
     except Exception as e:
         core.log(f"colortrack: 一次讀完的方式失敗，改回一張一張讀：{e}")

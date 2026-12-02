@@ -909,6 +909,8 @@ def speed_hist() -> dict:
 def why_not_full(d: dict, g: dict, drives: list, q) -> list:
     """⚡ 為什麼沒有跑到 100%：照現在的數字判斷，一條一條講（lv: ok／info／warn）."""
     out = []
+    if core.cfg("safe_mode"):
+        out.append({"lv": "warn", "t": "🛟 安全模式：之前連續失敗 3 次，這一輪的加速新做法先關掉了，照原本的方式轉。把 job_log 傳給 Claude 看原因。"})
     run = [j for j in (q.jobs if q else []) if j.status == "running"]
     if not run:
         return [{"lv": "info", "t": "現在沒有在轉檔，所以不會跑滿（上面的使用率是整台電腦的）。"}]

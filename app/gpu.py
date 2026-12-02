@@ -588,7 +588,7 @@ class GPUStitcher:
         #   兩條同時轉、顯示卡忙不過來時，CPU 不用每張都停下來等（設定 gl_depth；出錯會自動退回 2）
         try:
             import core as _core
-            d_ = int(_os.environ.get("FS_PBO_DEPTH") or _core.cfg("gl_depth") or 3)
+            d_ = 2 if _core.cfg("safe_mode") else int(_os.environ.get("FS_PBO_DEPTH") or _core.cfg("gl_depth") or 3)
         except Exception:
             d_ = 2
         self.depth = max(2, min(4, d_))
@@ -984,6 +984,12 @@ class GPUStitcher:
         """🧪 自動調校：每一段開始前（顯示卡上沒有排隊的畫面時）換設定；畫質都一樣."""
         if self.n != self.done:
             return
+        try:
+            import core as _core
+            if _core.cfg("safe_mode"):
+                return
+        except Exception:
+            pass
         if "depth" in t:
             try:
                 import core as _core

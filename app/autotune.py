@@ -30,7 +30,7 @@ _W = {"cfg": None, "t0": 0.0, "frames": 0, "val": None}
 
 
 def on() -> bool:
-    return core.cfg("autotune_on") is not False
+    return core.cfg("autotune_on") is not False and not core.cfg("safe_mode")
 
 
 def _state() -> dict:

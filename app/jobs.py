@@ -842,6 +842,8 @@ class JobQueue:
                     raise Cancelled()
                 raise
             job.status, job.progress = "done", 1.0
+            if core.cfg("fail_streak"):
+                core.set_cfg("fail_streak", 0)
         except DiskFull as e:
             job.status, job.message = "paused", str(e)
         except Paused:
@@ -857,6 +859,14 @@ class JobQueue:
             job.status, job.message = "error", str(e)
             tb_ = traceback.format_exc()
             core.log(f"JOB {job.id} {job.output} FAILED\n{tb_}", "job_log.txt")
+            # 🛟 保險：連續 3 次失敗、而且不是素材壞掉 → 這一輪加速的新做法全部先關掉（安全模式），照舊的方式轉
+            if not any(x in str(e) for x in ("解碼失敗", "Invalid data", "讀不到", "找不到", "空間不夠", "磁碟")):
+                n_f = int(core.cfg("fail_streak") or 0) + 1
+                core.set_cfg("fail_streak", n_f)
+                if n_f >= 3 and not core.cfg("safe_mode"):
+                    core.set_cfg("safe_mode", True)
+                    core.log("🛟 連續失敗 3 次：先關掉這一輪的加速新做法（安全模式），照原本的方式轉。設定 safe_mode=false 可以再打開",
+                             "job_log.txt")
             if "gpu.py" in tb_ and core.cfg("gl_depth") is None:   # ⚡ 新的 3 張緩衝出問題：退回原本的 2 張
                 core.set_cfg("gl_depth", 2)
                 core.log("gl_depth → 2（顯示卡緩衝退回原本的做法）", "job_log.txt")
@@ -1786,7 +1796,7 @@ def run_video(job: Job):
                                               args=(enc, err_buf, tmp, k, written, dict(tm_), rf), name=f"part{k}")
                     fin_th.start()
                     pending.append(fin_th)
-                    if core.cfg("enc_overlap") is False:     # 這台顯示卡同時開兩個壓縮器會出錯：照舊等它收完
+                    if core.cfg("enc_overlap") is False or core.cfg("safe_mode"):   # 會出錯的電腦／安全模式：照舊等它收完
                         fin_th.join()
             except _Stop:
                 pass
