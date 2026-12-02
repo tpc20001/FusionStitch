@@ -3191,6 +3191,29 @@ class SettingsPage(QWidget):
         l.addWidget(g)
         QTimer.singleShot(0, self._web_refresh)
 
+        g = QGroupBox("☁ LOG 自動上傳到我的 GitHub 私人倉庫（給 Claude 直接看，不用每次手動匯出）")
+        f = QFormLayout(g)
+        self.cl_on = QCheckBox("轉檔時每 30 分鐘自動上傳（沒轉檔 3 小時一次）")
+        self.cl_on.setChecked(bool(cfg("cloudlog_on")))
+        self.cl_on.toggled.connect(lambda v: set_cfg("cloudlog_on", bool(v)))
+        f.addRow("", self.cl_on)
+        self.cl_repo = QLineEdit(cfg("cloudlog_repo") or ""); self.cl_repo.setPlaceholderText("帳號/倉庫，例如 tpc20001/FusionStitch-LOG")
+        self.cl_repo.editingFinished.connect(
+            lambda: set_cfg("cloudlog_repo", self.cl_repo.text().replace("https://github.com/", "").strip("/ ")))
+        f.addRow("倉庫", self.cl_repo)
+        self.cl_tok = QLineEdit(); self.cl_tok.setEchoMode(QLineEdit.Password)
+        self.cl_tok.setPlaceholderText("已設定（要換才貼新的）" if cfg("cloudlog_token") else "貼上 Fine-grained token")
+        self.cl_tok.editingFinished.connect(self._cl_tok_save)
+        f.addRow("Token", self.cl_tok)
+        rr = QHBoxLayout()
+        b = QPushButton("現在傳一次"); b.clicked.connect(self._cl_test); rr.addWidget(b)
+        self.cl_msg = QLabel(""); self.cl_msg.setObjectName("sub"); self.cl_msg.setWordWrap(True); rr.addWidget(self.cl_msg, 1)
+        f.addRow("", rr)
+        hint = QLabel("步驟：GitHub 建一個 Private 倉庫 → Settings → Developer settings → Fine-grained tokens → "
+                      "只選這個倉庫、Contents 選 Read and write → 產生後貼上。token 不會被匯出或顯示。")
+        hint.setObjectName("sub"); hint.setWordWrap(True); f.addRow("", hint)
+        l.addWidget(g)
+
         g = QGroupBox("資料位置")
         f = QFormLayout(g)
         for label, path in (("程式資料夾", core.ROOT), ("設定與佇列", core.PACKAGE_DIR), ("紀錄檔", core.LOG_DIR)):
@@ -3500,6 +3523,33 @@ class UpdatePage(DropPage):
         self.fill_backups()
 
     # ---- ☁ 雲端更新
+    def _cl_tok_save(self):
+        t = self.cl_tok.text().strip()
+        if t:
+            set_cfg("cloudlog_token", t)
+            self.cl_tok.clear()
+            self.cl_tok.setPlaceholderText("已設定（要換才貼新的）")
+
+    def _cl_test(self):
+        self._cl_tok_save()
+        set_cfg("cloudlog_repo", self.cl_repo.text().replace("https://github.com/", "").strip("/ "))
+        self.cl_msg.setText("上傳中…")
+
+        self._cl_res = None
+
+        def go():
+            import cloudlog
+            self._cl_res = cloudlog.upload_once()
+        threading.Thread(target=go, daemon=True, name="cloudlog-test").start()
+        QTimer.singleShot(500, self._cl_poll)
+
+    def _cl_poll(self):
+        r = getattr(self, "_cl_res", None)
+        if r is None:
+            QTimer.singleShot(500, self._cl_poll)
+            return
+        self.cl_msg.setText(r["msg"])
+
     def _cu_paint(self):
         if not self.isVisible():
             return
