@@ -95,7 +95,15 @@ def analyse(clip: dict, params: dict, interval: float = 3.0, smooth: float = 6.0
             return None
         return a[good], c[good]
 
-    with ThreadPoolExecutor(4) as ex:
+    n_th = 4
+    try:                                       # 另一支正在用顯示卡轉檔：這邊少開幾條，別跟拼接搶 Python 的鎖
+        from PySide6.QtWidgets import QApplication
+        q_ = getattr(QApplication.instance(), "_fs_queue", None)
+        if q_ is not None and sum(1 for j in q_.jobs if j.status == "running") > 1:
+            n_th = 2
+    except Exception:
+        pass
+    with ThreadPoolExecutor(n_th) as ex:
         samples = list(ex.map(sample, times))
     if cancel and cancel():
         raise RuntimeError("已取消")

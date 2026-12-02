@@ -3830,6 +3830,8 @@ class MainWindow(QMainWindow):
         try:
             import freezewatch          # 🧊 畫面卡住時記下卡在哪（LOG\\freeze_log.txt）
             freezewatch.start()
+            import perfprobe            # 🔬 轉檔時抽樣：時間花在哪一步
+            perfprobe.start()
             sys.setswitchinterval(0.002)  # 背景轉檔很忙時，畫面執行緒比較快輪到
         except Exception as e:
             core.log(f"freezewatch: {e}")

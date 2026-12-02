@@ -930,6 +930,25 @@ def why_not_full(d: dict, g: dict, drives: list, q) -> list:
         out.append({"lv": "ok", "t": f"🧩 拼接（GPU 3D）已經滿了（{gu:.0f}%）：顯示卡算拼接到頂了。"})
     if de >= 90:
         out.append({"lv": "ok", "t": f"📼 NVDEC 解碼器已經滿了（{de:.0f}%）：讀原始影片到頂了。"})
+    try:
+        import perfprobe
+        sm = perfprobe.summary()
+        if sm.get("samples", 0) > 40 and sm["worker"]:
+            top = sm["worker"][0]
+            out.append({"lv": "info", "t": "🔬 實際抽樣（最近 30 秒，轉檔執行緒的時間）：" + "、".join(f"{k} {v:.0f}%" for k, v in sm["worker"][:6])
+                        + f"。最多的是「{top[0]}」。"})
+            if sm["others"]:
+                out.append({"lv": "info", "t": "同時在跑、會跟轉檔搶 Python 的其他工作（幾成的時間在跑）：" + "、".join(f"{k} {v:.0f}%" for k, v in sm["others"][:5])})
+            hint = {"等顯示卡畫完、把拼好的畫面拿回來": "顯示卡本身在忙（拼接畫得慢，或跟解碼、壓縮搶顯示卡）",
+                    "接縫融合表（CPU 算）": "每一格都在 CPU 上算接縫的顏色融合（畫質功能），而且要搶 Python 的鎖；可以改成每幾格算一次中間補，畫質幾乎一樣",
+                    "動態接縫光流（CPU 算）": "每一格都在 CPU 上算動態接縫光流（後照鏡那種近物的接縫），是最花 CPU 的畫質功能",
+                    "把原始畫面送進顯示卡": "原始畫面送進顯示卡太慢（記憶體→顯示卡的頻寬）",
+                    "等原始影片解碼": "解碼跟不上（NVDEC 或硬碟）",
+                    "等壓縮器收畫面": "NVENC 壓縮跟不上"}.get(top[0])
+            if hint:
+                out.append({"lv": "warn" if top[1] > 40 else "info", "t": f"👉 {hint}"})
+    except Exception:
+        pass
     tm = None
     for j in run:
         t_ = getattr(j, "tm_last", None)
