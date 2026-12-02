@@ -120,6 +120,26 @@ FAST_PIPE = os.environ.get("FS_FAST_PIPE", "1") != "0"
 BIG_PIPE = os.environ.get("FS_BIG_PIPE", "1") != "0"
 
 
+def popen_bigpipe_in(cmd: list, creationflags=0) -> subprocess.Popen:
+    """Windows：送給壓縮器的 stdin 用 64 MB 的管線：寫一張畫面（4K 10-bit 約 50 MB）可以一口氣放進去，
+    不用一小塊一小塊等 ffmpeg 讀；壓縮器偶爾慢一下也不會馬上卡住拼接. 其他系統／失敗 → 一般的管線."""
+    if os.name == "nt" and BIG_PIPE:
+        try:
+            import _winapi
+            import msvcrt
+            r, w = _winapi.CreatePipe(None, 1 << 26)
+            rfd = msvcrt.open_osfhandle(r, os.O_RDONLY)
+            try:
+                p = subprocess.Popen(cmd, stdin=rfd, stderr=subprocess.PIPE, creationflags=creationflags)
+            finally:
+                os.close(rfd)
+            p.stdin = open(msvcrt.open_osfhandle(w, 0), "wb")
+            return p
+        except Exception:
+            pass
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=creationflags)
+
+
 def popen_bigpipe(cmd: list, creationflags=0) -> subprocess.Popen:
     """Windows：stdout 用 32 MB 的管線（預設只有 4 KB），一張 4K 畫面一兩次就讀完，
     讀的執行緒不用為了一張畫面醒來幾百次、搶幾百次 Python 的鎖。其他系統／失敗 → 一般的管線."""

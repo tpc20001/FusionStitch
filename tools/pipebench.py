@@ -37,3 +37,18 @@ a = run(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
 b = run(media.popen_bigpipe(cmd))
 print(f"PIPEBENCH normal : {a[0]} frames, {a[1]:.1f} reads/frame, {a[2]:.2f}s")
 print(f"PIPEBENCH bigpipe: {b[0]} frames, {b[1]:.1f} reads/frame, {b[2]:.2f}s")
+
+# 送給壓縮器（stdin）：一般 vs 64 MB 大管線
+OW, OH, NN = 5760, 2880, 40
+fb = bytes(OW * OH * 3)                       # p010le 一張
+ecmd = [FF, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "rawvideo", "-pix_fmt", "p010le", "-s", f"{OW}x{OH}",
+        "-r", "30", "-i", "-", "-f", "null", "-"]
+for name, mk in (("normal ", lambda: subprocess.Popen(ecmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)),
+                 ("bigpipe", lambda: media.popen_bigpipe_in(ecmd))):
+    p = mk()
+    t = time.time()
+    for _ in range(NN):
+        p.stdin.write(fb)
+    p.stdin.close()
+    p.wait()
+    print(f"PIPEBENCH stdin {name}: {NN} frames x {len(fb) >> 20} MB, {time.time() - t:.2f}s")

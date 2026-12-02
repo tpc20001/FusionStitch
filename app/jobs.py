@@ -1639,8 +1639,7 @@ def run_video(job: Job):
                     cmd = [ff.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
                            "-f", "rawvideo", "-pix_fmt", in_fmt, "-s", f"{ow}x{oh}", "-r", out_rate_str, "-i", "-",
                            *venc, *COLOR_TAGS, "-bsf:v", bsf, "-an", str(tmp)]
-                    enc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
-                                           creationflags=ff.NO_WINDOW)
+                    enc = media.popen_bigpipe_in(cmd, ff.NO_WINDOW)    # 大管線：壓縮器偶爾慢一下不會馬上卡住拼接
                     err_buf: list[bytes] = []
                     threading.Thread(target=lambda e=enc: err_buf.append(e.stderr.read()), daemon=True).start()
                     w = _Writer(enc)
