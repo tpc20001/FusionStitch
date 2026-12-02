@@ -116,3 +116,30 @@ while True:
         break
     k += 1
 print(f"PIPEBENCH FrameReader: {k} frames, {r.n_reads / max(1, r.n_frames):.1f} reads/frame, {time.time() - t:.2f}s, error={r.error}")
+
+# 壓縮器那邊讀 stdin：一般 vs -avioflags direct（量 ffmpeg 自己用了多少 CPU）
+try:
+    import psutil
+except Exception:
+    psutil = None
+for label, pre in (("plain", []), ("direct", ["-avioflags", "direct"]), ("direct+bs", ["-avioflags", "direct", "-blocksize", str(1 << 26)])):
+    c = [FF, "-hide_banner", "-loglevel", "error", "-nostdin", *pre, "-f", "rawvideo", "-pix_fmt", "p010le", "-s", f"{OW}x{OH}",
+         "-r", "30", "-i", "-", "-f", "null", "-"]
+    p = media.popen_bigpipe_in(c)
+    t = time.time()
+    try:
+        pp = psutil.Process(p.pid) if psutil else None
+        cpu = 0.0
+        for _ in range(NN):
+            p.stdin.write(fb)
+            if pp:
+                try:
+                    ct = pp.cpu_times()
+                    cpu = ct.user + ct.system
+                except Exception:
+                    pass
+        p.stdin.close()
+        p.wait()
+        print(f"PIPEBENCH encin {label}: {time.time() - t:.2f}s, ffmpeg cpu ~{cpu:.2f}s, rc={p.returncode}")
+    except Exception as e:
+        print(f"PIPEBENCH encin {label}: error {e}")
