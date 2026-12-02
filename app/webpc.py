@@ -1339,6 +1339,12 @@ def issues() -> dict:
 def _export_dir() -> Path:
     d = core.LOG_DIR / "exports"
     d.mkdir(parents=True, exist_ok=True)
+    try:                                   # ☁ 自動上傳每 30 分鐘一個：只留最近 40 個
+        fs = sorted(d.glob("FS_LOG_*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for p in fs[40:]:
+            p.unlink(missing_ok=True)
+    except OSError:
+        pass
     return d
 
 

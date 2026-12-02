@@ -1681,7 +1681,7 @@ def run_video(job: Job):
                            *venc, *COLOR_TAGS, "-bsf:v", bsf, "-an", str(tmp)]
                     enc = media.popen_bigpipe_in(cmd, ff.NO_WINDOW)    # 大管線：壓縮器偶爾慢一下不會馬上卡住拼接
                     err_buf: list[bytes] = []
-                    threading.Thread(target=lambda e=enc: err_buf.append(e.stderr.read()), daemon=True).start()
+                    threading.Thread(target=lambda e=enc: err_buf.append(e.stderr.read()), daemon=True, name="fs-err").start()
                     w = _Writer(enc)
                     w.start()
                     written = 0
