@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 import align
+import core
 import geometry as geo
 import media
 
@@ -39,6 +40,36 @@ def _ring(params, w, h):
 def _rgb(planes, full):
     import jobs
     return jobs.yuv420_to_rgb(*planes, full=full)
+
+
+def _sequential(tf, tb, times, off, sw, sh, full, sample, cancel):
+    """每隔 interval 秒取一張：原本每一張都重開一次解碼器、再跳到那個時間（幾百次，一支要 2～3 分鐘），
+    現在前、後鏡頭各一個解碼器從頭順著讀、只留需要的那幾張（GPU 解碼，快很多）。拿到的張數太少 → None（改回舊方式）."""
+    S = max(1, int(round((times[1] - times[0]) * tf.fps))) if len(times) > 1 else 1
+    fi0 = max(0, int(round(times[0] * tf.fps)))
+    n = len(times)
+    rf = media.FrameReader(tf, fi0, n, raw=False, scale=(sw, sh), step=S)
+    rb = media.FrameReader(tb, fi0 + off, n, raw=False, scale=(sw, sh), step=S)
+    rf.start()
+    rb.start()
+    out, ts = [], []
+    try:
+        for k in range(n):
+            if cancel and cancel():
+                break
+            a = rf.q.get(timeout=180)
+            b = rb.q.get(timeout=180)
+            if a is None or b is None:
+                break
+            t = (fi0 + k * S) / tf.fps
+            ts.append(t)
+            out.append(sample(t, (_rgb(a, full), _rgb(b, full))))
+    finally:
+        rf.close()
+        rb.close()
+    if len(out) < max(2, n // 2):
+        return None, times
+    return out, np.array(ts)
 
 
 def analyse(clip: dict, params: dict, interval: float = 3.0, smooth: float = 6.0, progress=None,
@@ -62,16 +93,19 @@ def analyse(clip: dict, params: dict, interval: float = 3.0, smooth: float = 6.0
     lums = {}
     wbs = {}
 
-    def sample(t):
+    def sample(t, fb=None):
         if cancel and cancel():
             return None
-        fi = max(0, min(tf.total_frames - 1, int(round(t * tf.fps))))
-        bi = max(0, min(tb.total_frames - 1, fi + off))
-        try:
-            f = _rgb(media.read_frame(tf, fi, scale=(sw, sh)), full)
-            b = _rgb(media.read_frame(tb, bi, scale=(sw, sh)), full)
-        except Exception:
-            return None
+        if fb is not None:
+            f, b = fb
+        else:
+            fi = max(0, min(tf.total_frames - 1, int(round(t * tf.fps))))
+            bi = max(0, min(tb.total_frames - 1, fi + off))
+            try:
+                f = _rgb(media.read_frame(tf, fi, scale=(sw, sh)), full)
+                b = _rgb(media.read_frame(tb, bi, scale=(sw, sh)), full)
+            except Exception:
+                return None
         # 統計只用 1/9 的像素（隔 3 格取 1 格）：結果幾乎一樣，但拿整張圖做遮罩索引會一直佔住 Python，
         # 4 條同時跑時主程式畫面輪不到、變「沒有回應」（2026-12-01 新電腦）
         f3, b3 = f[::3, ::3], b[::3, ::3]
@@ -103,8 +137,15 @@ def analyse(clip: dict, params: dict, interval: float = 3.0, smooth: float = 6.0
             n_th = 2
     except Exception:
         pass
-    with ThreadPoolExecutor(n_th) as ex:
-        samples = list(ex.map(sample, times))
+    samples = None
+    try:                                       # ⚡ 一次讀完：前、後鏡頭各開一個解碼器，順著影片每隔幾秒拿一張
+        samples, times = _sequential(tf, tb, times, off, sw, sh, full, sample, cancel)
+    except Exception as e:
+        core.log(f"colortrack: 一次讀完的方式失敗，改回一張一張讀：{e}")
+        samples = None
+    if samples is None:
+        with ThreadPoolExecutor(n_th) as ex:
+            samples = list(ex.map(sample, times))
     if cancel and cancel():
         raise RuntimeError("已取消")
     g_f, g_b = float(gf.mean()), float(gb.mean())
