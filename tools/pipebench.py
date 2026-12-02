@@ -52,3 +52,18 @@ for name, mk in (("normal ", lambda: subprocess.Popen(ecmd, stdin=subprocess.PIP
     p.stdin.close()
     p.wait()
     print(f"PIPEBENCH stdin {name}: {NN} frames x {len(fb) >> 20} MB, {time.time() - t:.2f}s")
+
+# 不同寫法比較（只用大管線）
+base = [FF, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", f"testsrc2=size={W}x{H}:rate=30",
+        "-frames:v", str(N)]
+for label, extra in (("direct", ["-avioflags", "direct"]),
+                     ("direct+blocksize", ["-avioflags", "direct", "-blocksize", str(1 << 25)]),
+                     ("plain", []),
+                     ("blocksize", ["-blocksize", str(1 << 25)]),
+                     ("direct+pkt", ["-avioflags", "direct", "-flush_packets", "1"])):
+    c = base + extra + ["-f", "rawvideo", "-pix_fmt", "nv12", "pipe:1"]
+    try:
+        r = run(media.popen_bigpipe(c))
+        print(f"PIPEBENCH variant {label}: {r[0]} frames, {r[1]:.1f} reads/frame, {r[2]:.2f}s")
+    except Exception as e:
+        print(f"PIPEBENCH variant {label}: error {e}")
