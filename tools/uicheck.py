@@ -265,6 +265,18 @@ try:
     _core.set_cfg("ui_guard", True)
 except Exception:
     print("UILAG error\n" + traceback.format_exc(), flush=True)
+try:                                           # 🆙 熱更新：把目前的程式當新版重新載入一次，新視窗要接得起來（只列出來）
+    _hw = []
+    A.QMessageBox.warning = staticmethod(lambda *a, **k: _hw.append(str(a[-1])[:300]))
+    _old = app._fs_window
+    _t = time.perf_counter()
+    _old.hot_reload()
+    pump(2)
+    _new = getattr(app, "_fs_window", None)
+    print(f"HOTRELOAD {'OK 新視窗接上了' if _new is not _old and not _hw else '失敗：' + ' / '.join(_hw)}"
+          f"（{(time.perf_counter() - _t) * 1000:.0f} ms，主程式最慢 {_fw0.ui_lag(2.0):.0f} ms）", flush=True)
+except Exception:
+    print("HOTRELOAD error\n" + traceback.format_exc(), flush=True)
 print("MAINIO 畫面執行緒碰硬碟／子程式最多的地方：", flush=True)
 for k_, v_ in _MAINIO.most_common(25):
     print(f"MAINIO {v_:5d}  {k_}", flush=True)
