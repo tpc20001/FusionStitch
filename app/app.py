@@ -4024,6 +4024,15 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"FusionStitch V{APP_VERSION} — GoPro Fusion 360 預覽與轉檔")
         self.setWindowIcon(app_icon())
         self.setStyleSheet(stylesheet())
+        import importlib as _il              # 🛟 背景執行緒會用到的模組先在畫面執行緒載好：PySide6 的 import 掛勾
+        for _m in ("bgwork", "fscache", "disks", "staging", "hsbridge", "app_handshake", "pace", "freezewatch", "prio",
+                   "perfprobe", "cloudlog", "srcrec", "donefolder", "donemark", "colortag", "framepair", "history",
+                   "batches", "projects", "media", "ffm", "logsum", "outcheck", "naming", "autotune", "seamflow",
+                   "thumbs", "imageio_util", "updater", "problems", "failmove", "webpc"):
+            try:                             #    多條執行緒同時第一次 import 時，偶爾讓程式整個掛掉（0xC0000409）
+                _il.import_module(_m)
+            except Exception:
+                pass
         try:                                 # 🛟 圖片解碼外掛（JPEG/PNG）先在畫面執行緒載好：背景執行緒同時第一次載入可能讓程式整個掛掉
             from PySide6.QtGui import QImageReader
             QImageReader.supportedImageFormats()
