@@ -258,6 +258,7 @@ def status() -> dict:
             "lv": d.get("level", 10), "cap": d.get("cpu_cap"), "max_use": max_use(), "max_only": bool(core.cfg("max_only")), "apps": list(getattr(HS, "APPS", ["FusionStitch", "SortCut"])),
             "members": P.get("members"), "boss": P.get("boss"), "boss_cap": P.get("boss_cap"), "others_cap": P.get("others_cap"),
             "reserve_when": P.get("reserve_when", "active"), "stalled": d.get("stalled") or [],
+            "fg_reserve": P.get("fg_reserve", 15), "ui_guard": P.get("ui_guard", True),
             "stall_min": P.get("stall_min", 4), "gpu": _gpu()}
 
 
@@ -307,6 +308,12 @@ def act(body: dict) -> dict:
         if body.get(k) is not None:
             pol[k] = float(body[k])
             msg.append(f"{t} {float(body[k]):.0f}%")
+    if body.get("fg_reserve") is not None:
+        pol["fg_reserve"] = max(0, min(50, float(body["fg_reserve"])))
+        msg.append(f"你在用別的參與程式時多留 {pol['fg_reserve']:.0f}% 給它")
+    if body.get("ui_guard") is not None:
+        pol["ui_guard"] = bool(body["ui_guard"])
+        msg.append("別的程式畫面卡了就讓：" + ("開" if body["ui_guard"] else "關"))
     if body.get("reserve_when") in ("always", "active"):
         pol["reserve_when"] = body["reserve_when"]
         msg.append("留給你：" + ("一直留" if body["reserve_when"] == "always" else "有在用電腦時才留"))
