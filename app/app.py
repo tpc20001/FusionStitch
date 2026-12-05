@@ -4211,7 +4211,8 @@ class MainWindow(QMainWindow):
                     for p in c["front"] + c["back"]:
                         media.probe(p)
                 except Exception:
-                    pass
+                    if c["kind"] == "video" and c["front"]:
+                        media._TLF[tuple(c["front"])] = time.time()     # 讀不到：記住，主程式那邊就不再試
             st["done"] = True
         threading.Thread(target=warm, daemon=True, name="queue-warm").start()
 
@@ -4266,6 +4267,9 @@ class MainWindow(QMainWindow):
         c = clip if clip is not None else self.clips.get(cid)
         if not c or not c["complete"]:
             return False
+        if c["kind"] == "video" and time.time() - getattr(media, "_TLF", {}).get(tuple(c["front"]), 0) < 120:
+            core.log(f"queue_clip {cid}: 讀不到這支影片的資訊（壞檔或不在了），先不加", "job_log.txt")
+            return False                                       # 🖱 背景剛剛就讀不到：不要在主程式再跑一次 ffprobe
         meta = (self.meta.get(cid) if clip is None else None) or clip_meta(c)
         if c["kind"] == "video":
             tl = media.timeline(c["front"])
