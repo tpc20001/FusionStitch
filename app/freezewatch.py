@@ -98,11 +98,49 @@ def _stacks(main_id) -> str:
     return "\n".join(out)
 
 
+SLOW = 0.5                # 畫面慢超過 0.5 秒：記下畫面執行緒當下在哪一行（累計，每 5 分鐘寫一次前幾名）
+_HOT: dict = {}
+
+
+def _where(main_id) -> str:
+    f = sys._current_frames().get(main_id)
+    if f is None:
+        return ""
+    st = traceback.extract_stack(f)
+    own = [x for x in st if "site-packages" not in x.filename and "PySide6" not in x.filename]
+    pick = own[-3:] if own else st[-2:]
+    return " ← ".join(f"{x.filename.split(chr(92))[-1].split('/')[-1]}:{x.lineno} {x.name}" for x in reversed(pick))
+
+
+def hot_spots(n: int = 6) -> list:
+    return sorted(_HOT.items(), key=lambda x: -x[1])[:n]
+
+
 def _watch(st, g):
     stuck = 0.0
+    last_rep = time.time()
+    k = 0
     while st.get("gen") == g:
-        time.sleep(1.0)
+        time.sleep(0.25)
         d = time.time() - st["beat"]
+        if d > SLOW:                                       # 🖱 畫面慢的地方（比卡住更細：0.5 秒以上就記）
+            try:
+                w = _where(st["main"])
+                if w:
+                    _HOT[w] = _HOT.get(w, 0.0) + 0.25
+            except Exception:
+                pass
+        if time.time() - last_rep > 300 and _HOT:
+            last_rep = time.time()
+            try:
+                core.log("🖱 這 5 分鐘畫面慢的地方（累計秒數）：\n" + "\n".join(f"  {v:.1f} 秒  {w}" for w, v in hot_spots()),
+                         "freeze_log.txt")
+            except Exception:
+                pass
+            _HOT.clear()
+        k += 1
+        if k % 4:
+            continue
         if d > STALL and not stuck:
             stuck = st["beat"]
             try:

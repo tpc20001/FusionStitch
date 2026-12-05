@@ -16,8 +16,8 @@ _PART = re.compile(r"⏱ #(\d+) 第 \d+/\d+ 段：(\d+) 格 ([\d.]+) 秒（([\d.
 _STAGE = re.compile(r"⏱ #(\d+) ([^：第]+)：([\d.]+) 秒")
 
 
-def _lines(minutes: float):
-    p = core.LOG_DIR / "job_log.txt"
+def _lines(minutes: float, name: str = "job_log.txt"):
+    p = core.LOG_DIR / name
     try:
         with open(p, "rb") as f:
             f.seek(0, 2)
@@ -27,15 +27,20 @@ def _lines(minutes: float):
         return []
     t0 = time.time() - minutes * 60
     out = []
+    keep = False
     for ln in data.splitlines():
         m = _TS.match(ln)
         if not m:
+            if keep and out and len(out[-1][1]) < 3000:   # 多行的紀錄（卡住時的堆疊）接在上一筆後面
+                out[-1] = (out[-1][0], out[-1][1] + "\n" + ln)
             continue
         try:
             t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
         except ValueError:
+            keep = False
             continue
-        if t >= t0:
+        keep = t >= t0
+        if keep:
             out.append((t, m.group(2)))
     return out
 
@@ -71,11 +76,20 @@ def make(minutes: float = 120) -> str:
         out.append("\n⏱ 各步驟（平均秒 · 次數 · 最久）")
         for k, v in sorted(st.items(), key=lambda x: -sum(x[1]) / len(x[1])):
             out.append(f"  {k}：{sum(v) / len(v):.1f} 秒 · {len(v)} 次 · 最久 {max(v):.0f}")
-    for tag, n in (("🔬", 3), ("🧮", 3), ("🔎", 2), ("🧪", 6)):
+    for tag, n in (("🔬", 3), ("🧮", 3), ("🔎", 2), ("🧪", 6), ("🖱", 4)):
         xs = [s for _t, s in L if s.startswith(tag)]
         if xs:
             out.append(f"\n{tag} 最近 {min(n, len(xs))} 行（共 {len(xs)}）")
             out += ["  " + x[:400] for x in xs[-n:]]
+    try:                                                  # 🖱 主程式順不順（freeze_log.txt）
+        FL = _lines(minutes, "freeze_log.txt")
+        stuck = [s for _t, s in FL if s.startswith("畫面卡住")]
+        hot = [s for _t, s in FL if s.startswith("🖱")]
+        if stuck or hot:
+            out.append(f"\n🖱 主程式：卡住 {len(stuck)} 次")
+            out += ["  " + x[:600].replace("\n", "\n  ") for x in (stuck[-2:] + hot[-1:])]
+    except Exception:
+        pass
     fails = [s for _t, s in L if "FAILED" in s or "失敗" in s[:40]]
     if fails:
         out.append(f"\n✖ 失敗 {len(fails)} 次，最近 3 個")
