@@ -529,6 +529,13 @@ class LibraryPage(QWidget):
         threading.Thread(target=work, daemon=True).start()
 
     def on_scan(self, found):
+        self.table.setUpdatesEnabled(False)               # 🖱 幾百列一次放進去：放完才重畫一次
+        try:
+            self._on_scan(found)
+        finally:
+            self.table.setUpdatesEnabled(True)
+
+    def _on_scan(self, found):
         self.main.clips = {c["id"]: c for c in found}
         self.main.meta = {}
         self.table.setRowCount(0)
@@ -2798,8 +2805,10 @@ class QueuePage(QWidget):
         if ids != self._ids:
             sel = set(self.selected())
             self._ids = ids
+            old_n = self.table.rowCount()
             self.table.setRowCount(len(js))
-            for r in range(len(js)):
+            # 🖱 只幫「新多出來的列」建格子：以前每加一支就把幾百列的進度條全部重建一次，一次加 80 支主程式就卡住
+            for r in range(old_n, len(js)):
                 for c in range(len(self.COLS)):
                     if c == 3:
                         pb = QProgressBar(); pb.setRange(0, 1000); self.table.setCellWidget(r, c, pb)
@@ -2844,6 +2853,8 @@ class QueuePage(QWidget):
                 if v is None:
                     pb = self.table.cellWidget(r, 3)
                     try:                                   # 整體進度: preparation + conversion + finishing
+                        if j.status not in ("running", "paused") and j.id not in near_:
+                            raise ValueError                   # 排隊／完成的不用算預估（幾百列每次都算很慢）
                         import history as _h
                         ov = _h.overall(j)
                     except Exception:
