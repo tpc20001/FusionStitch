@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.89.8"
+APP_VERSION = "2.89.9"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -184,8 +184,13 @@ _LOGL = threading.Lock()
 _LOGT = {"th": None}
 
 
+_LOGE = threading.Event()
+
+
 def _log_writer():
-    while True:
+    while True:                                  # 有東西才醒（以前每 0.2 秒醒一次）；醒來等 0.2 秒湊一批再寫
+        _LOGE.wait()
+        _LOGE.clear()
         time.sleep(0.2)
         log_flush()
 
@@ -204,6 +209,7 @@ def log(msg: str, file: str = "app_log.txt"):
         # 🖱 畫面執行緒不寫硬碟：排給背景那條寫（硬碟睡著、防毒在掃 LOG 時，主程式不跟著等）
         with _LOGL:
             _LOGQ.append((file, line))
+            _LOGE.set()
             if _LOGT["th"] is None:
                 _LOGT["th"] = threading.Thread(target=_log_writer, daemon=True, name="log-writer")
                 _LOGT["th"].start()
