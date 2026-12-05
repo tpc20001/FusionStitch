@@ -2810,6 +2810,7 @@ class QueuePage(QWidget):
                     int(nb - time.time()) if nb > time.time() else 0, getattr(j, "retries", 0))
             if j.status != "running" and j.id not in near_ and sigs.get(j.id) == sig_:
                 continue
+            old_ = sigs.get(j.id)
             sigs[j.id] = sig_
             stxt = self.STATUS.get(j.status, j.status)
             if j.status == "queued" and nb > time.time():
@@ -2817,6 +2818,11 @@ class QueuePage(QWidget):
                         else f"⚠ {int(nb - time.time())} 秒後重試")
             elif j.status == "queued" and getattr(j, "retries", 0):
                 stxt = "重試中"
+            if old_ is not None and j.status == "queued" and old_[:4] == sig_[:4] and j.id not in near_:
+                it2 = self.table.item(r, 2)            # 只有倒數秒數在變（開程式的 3 分鐘倒數）：只改這一格，不重算整列
+                if it2 is not None and it2.text() != stxt:
+                    it2.setText(stxt)
+                continue
             vals = [str(j.id), j.title, stxt, None,
                     f"{j.fps:.1f} fps" if j.status == "running" else "",
                     fmt_dur(self._left(j)) if j.status == "running" else "", self._io(j)]
@@ -2852,7 +2858,9 @@ class QueuePage(QWidget):
             try:
                 hide = self.batch_panel.apply()
                 for r, j in enumerate(js):
-                    self.table.setRowHidden(r, j.id in hide)
+                    h_ = j.id in hide
+                    if self.table.isRowHidden(r) != h_:          # 沒變就不動（每秒全部重設會讓表格重新排版）
+                        self.table.setRowHidden(r, h_)
             except Exception as e:
                 core.log(f"batch panel refresh: {e}")
         n_act = sum(1 for j in js if j.status in ("queued", "running"))
