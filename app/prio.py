@@ -15,6 +15,25 @@ import time
 import core
 
 _S = {"started": False, "done": set(), "n": 0}
+_K: dict = {}
+
+
+def _k32():
+    """自己的一份 kernel32（參數型別都寫清楚：64 位元的 handle 不會被截成 32 位元；也不改到別人共用的 ctypes.windll）."""
+    if "k" not in _K:
+        import ctypes
+        from ctypes import wintypes as W
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+        k.OpenProcess.restype = W.HANDLE
+        k.CloseHandle.argtypes = [W.HANDLE]
+        k.CloseHandle.restype = W.BOOL
+        k.GetCurrentProcess.argtypes = []
+        k.GetCurrentProcess.restype = W.HANDLE
+        k.SetProcessInformation.argtypes = [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.DWORD]
+        k.SetProcessInformation.restype = W.BOOL
+        _K["k"] = k
+    return _K["k"]
 
 
 def _mem_low(pid: int) -> None:
@@ -23,8 +42,8 @@ def _mem_low(pid: int) -> None:
     try:
         import ctypes
         from ctypes import wintypes
-        k = ctypes.windll.kernel32
-        h = k.OpenProcess(0x0200, False, pid)            # PROCESS_SET_INFORMATION
+        k = _k32()
+        h = k.OpenProcess(0x0200, False, int(pid))       # PROCESS_SET_INFORMATION
         if not h:
             return
         try:
@@ -45,20 +64,19 @@ def _gpu_low(pid: int | None = None) -> bool:
         return False
     try:
         import ctypes
-        k = ctypes.windll.kernel32
+        k = _k32()
         g = ctypes.WinDLL("gdi32")
         fn = g.D3DKMTSetProcessSchedulingPriorityClass
         fn.argtypes = [ctypes.c_void_p, ctypes.c_int]
         fn.restype = ctypes.c_long
-        k.OpenProcess.restype = ctypes.c_void_p
-        h = k.GetCurrentProcess() if pid is None else k.OpenProcess(0x0200 | 0x0400, False, pid)
+        h = k.GetCurrentProcess() if pid is None else k.OpenProcess(0x0200 | 0x0400, False, int(pid))
         if not h:
             return False
         try:
-            return fn(ctypes.c_void_p(h), 1) == 0                # D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL
+            return fn(h, 1) == 0                         # D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL
         finally:
             if pid is not None:
-                k.CloseHandle(ctypes.c_void_p(h))
+                k.CloseHandle(h)
     except Exception:
         return False
 
@@ -77,16 +95,15 @@ def _eco(pid: int, on: bool) -> bool:
 
         class PTS(ctypes.Structure):
             _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
-        k = ctypes.windll.kernel32
-        k.OpenProcess.restype = ctypes.c_void_p
-        h = k.OpenProcess(0x0200, False, pid)            # PROCESS_SET_INFORMATION
+        k = _k32()
+        h = k.OpenProcess(0x0200, False, int(pid))       # PROCESS_SET_INFORMATION
         if not h:
             return False
         try:
             st = PTS(1, 1, 1 if on else 0)               # PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-            return bool(k.SetProcessInformation(ctypes.c_void_p(h), 4, ctypes.byref(st), ctypes.sizeof(st)))
+            return bool(k.SetProcessInformation(h, 4, ctypes.byref(st), ctypes.sizeof(st)))
         finally:
-            k.CloseHandle(ctypes.c_void_p(h))
+            k.CloseHandle(h)
     except Exception:
         return False
 
