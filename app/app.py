@@ -5020,6 +5020,27 @@ def main(launcher_info: dict | None = None):
         faulthandler.enable(file=_FATAL_F, all_threads=True)
     except Exception as e:
         core.log(f"faulthandler: {e}")
+    try:                                        # 🛟 Qt 自己的警告／嚴重錯誤寫進 LOG\qt_log.txt（當掉前 Qt 會先說原因）
+        from PySide6.QtCore import qInstallMessageHandler
+        _qseen: dict = {}
+
+        def _qt_msg(mode, ctx, msg):
+            try:
+                m = int(mode)
+                if m == 0:                      # debug：不記
+                    return
+                if len(_qseen) > 2000:
+                    _qseen.clear()
+                n = _qseen[msg] = _qseen.get(msg, 0) + 1
+                if m < 2 and n > 3:             # 同一句警告記 3 次就好
+                    return
+                line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Qt{['debug', 'warn', 'critical', 'FATAL', 'info'][m] if m < 5 else m}: {msg}\n"
+                core._log_write("qt_log.txt", line)          # 直接寫（嚴重錯誤之後程式可能馬上結束）
+            except Exception:
+                pass
+        qInstallMessageHandler(_qt_msg)
+    except Exception as e:
+        core.log(f"qt msg handler: {e}")
     core.log(f"start V{APP_VERSION} launcher={launcher_info}")
     cli_auto = None
     if "--auto" in sys.argv:
