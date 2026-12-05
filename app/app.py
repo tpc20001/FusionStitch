@@ -4024,6 +4024,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"FusionStitch V{APP_VERSION} — GoPro Fusion 360 預覽與轉檔")
         self.setWindowIcon(app_icon())
         self.setStyleSheet(stylesheet())
+        try:                                 # 🛟 gc 只在畫面執行緒做（視窗物件不會在背景執行緒被收掉 → 不會偶爾整個掛掉）
+            import gcmain
+            gcmain.start(QApplication.instance())
+        except Exception as e:
+            core.log(f"gcmain: {e}")
         import importlib as _il              # 🛟 背景執行緒會用到的模組先在畫面執行緒載好：PySide6 的 import 掛勾
         for _m in ("bgwork", "fscache", "disks", "staging", "hsbridge", "app_handshake", "pace", "freezewatch", "prio",
                    "perfprobe", "cloudlog", "srcrec", "donefolder", "donemark", "colortag", "framepair", "history",
