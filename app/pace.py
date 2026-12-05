@@ -112,8 +112,8 @@ def _ui_guard(now: float):
         return 1.0, ""
     lv, last = _ui["lv"], _ui["t"] or now
     _ui["t"] = now
-    if lag >= UI_STUCK_MS:
-        lv = min(lv, 0.35)
+    if lag >= UI_STUCK_MS:                                         # 卡 1 秒以上：先讓到 35%，還卡就再往下（最低 15%）
+        lv = min(lv, 0.35) if lv > 0.35 else max(0.15, lv * 0.75)
     elif lag >= UI_SLOW_MS:
         lv = min(lv, max(0.35, lv - 0.15))
     else:
