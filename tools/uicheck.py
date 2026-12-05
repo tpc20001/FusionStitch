@@ -1,4 +1,5 @@
 """CI：電腦版主視窗真的建得起來、每一頁都打得開（不能開就不發）。在雲端 Windows 跑，不碰使用者電腦."""
+import faulthandler
 import os
 import sys
 import tempfile
@@ -6,6 +7,7 @@ import time
 import traceback
 from pathlib import Path
 
+faulthandler.enable()                           # 程式直接掛掉（C 層）時也印出每條執行緒在哪
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
