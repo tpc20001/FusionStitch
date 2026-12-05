@@ -4675,13 +4675,18 @@ class MainWindow(QMainWindow):
                 ui_ = ""
             self.side_job.setText(f"▶ {run.title}  {run.progress * 100:.1f}%\n{run.fps:.1f} fps · 剩 {fmt_dur(run.eta)}"
                                   + ("\n🖱 讓主程式先（畫面順了就放回）" if ui_ else ""))
-            self.side_bar.setValue(int(run.progress * 1000))
-            self.side_bar.show()
-            self.tray.setToolTip(f"FusionStitch：{run.title} {run.progress * 100:.0f}%")
+            if self.side_bar.value() != int(run.progress * 1000):
+                self.side_bar.setValue(int(run.progress * 1000))
+            if self.side_bar.isHidden():
+                self.side_bar.show()
+            tt_ = f"FusionStitch：{run.title} {run.progress * 100:.0f}%"
+            if self.tray.toolTip() != tt_:                 # 系統匣提示只有變了才改（每次改都要通知 Windows 檔案總管）
+                self.tray.setToolTip(tt_)
         else:
             self.side_job.setText("")
             self.side_bar.hide()
-            self.tray.setToolTip("FusionStitch")
+            if self.tray.toolTip() != "FusionStitch":
+                self.tray.setToolTip("FusionStitch")
         if shown_ and self.stack.currentIndex() == PAGE_LIBRARY and int(time.time()) % 3 == 0:
             self.library.refresh_status()
 
