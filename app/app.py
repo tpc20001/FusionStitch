@@ -3964,6 +3964,8 @@ class MainWindow(QMainWindow):
         try:
             import freezewatch          # 🧊 畫面卡住時記下卡在哪（LOG\\freeze_log.txt）
             freezewatch.start()
+            import prio                 # 🖱 主程式優先：畫面執行緒高一級、FFmpeg 硬碟／記憶體低優先
+            prio.start()
             import perfprobe            # 🔬 轉檔時抽樣：時間花在哪一步
             perfprobe.start()
             import cloudlog             # ☁ 有設定才會傳 LOG 到自己的 GitHub 私人倉庫

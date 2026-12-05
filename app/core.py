@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.80.3"
+APP_VERSION = "2.81.0"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -246,5 +246,17 @@ def low_thread_priority() -> None:
         import ctypes
         k = ctypes.windll.kernel32
         k.SetThreadPriority(k.GetCurrentThread(), -1)        # THREAD_PRIORITY_BELOW_NORMAL
+    except Exception:
+        pass
+
+
+def ui_thread_priority() -> None:
+    """畫面執行緒（呼叫的那條）優先權調高一級（Windows）：CPU 滿的時候畫面先拿到 CPU."""
+    if sys.platform != "win32" or cfg("ui_first") is False:
+        return
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.SetThreadPriority(k.GetCurrentThread(), 1)         # THREAD_PRIORITY_ABOVE_NORMAL
     except Exception:
         pass

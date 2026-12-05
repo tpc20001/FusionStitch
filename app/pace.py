@@ -66,11 +66,43 @@ def state() -> dict:
         pass
     own = level
     level = min(level, hs_lv)
-    st = {"mode": mode, "pct": pct, "level": level, "active": active, "idle_min": idle_min,
-          "idle": idle, "own": own, "hs": hs_txt if hs_lv < own - 0.001 else ""}
+    ui_lv, ui_txt = _ui_guard(now)
+    st = {"mode": mode, "pct": pct, "level": min(level, ui_lv), "active": active, "idle_min": idle_min,
+          "idle": idle, "own": own, "hs": hs_txt if hs_lv < own - 0.001 else "", "ui": ui_txt, "ui_lv": ui_lv}
+    if ui_lv < level - 0.001:
+        st["hs"] = ui_txt
     _cache.update(t=now, state=st)
-    _priority(level < 0.999)
+    _priority(False)                       # 整個程式（含畫面）永遠維持一般優先；只有轉檔執行緒和 FFmpeg 調低
     return dict(st)
+
+
+# 🖱 主程式優先：畫面執行緒延遲變大（轉檔把 CPU／Python 吃滿）→ 轉檔自動讓一下，畫面順了再慢慢放回
+UI_SLOW_MS = 250          # 畫面晚 0.25 秒就算不順
+UI_STUCK_MS = 1000        # 晚 1 秒以上：讓多一點
+_ui = {"lv": 1.0, "t": 0.0, "logged": 0.0}
+
+
+def _ui_guard(now: float):
+    if core.cfg("ui_guard") is False:
+        return 1.0, ""
+    try:
+        import freezewatch
+        lag = freezewatch.ui_lag(3.0)
+    except Exception:
+        return 1.0, ""
+    lv, last = _ui["lv"], _ui["t"] or now
+    _ui["t"] = now
+    if lag >= UI_STUCK_MS:
+        lv = min(lv, 0.35)
+    elif lag >= UI_SLOW_MS:
+        lv = min(lv, max(0.35, lv - 0.15))
+    else:
+        lv = min(1.0, lv + 0.05 * max(0.0, now - last))          # 順了：每秒放回 5%
+    _ui["lv"] = lv
+    if lv < 0.999 and now - _ui["logged"] > 60:
+        _ui["logged"] = now
+        core.log(f"🖱 主程式畫面延遲 {lag:.0f} ms → 轉檔先讓到 {lv * 100:.0f}%（畫面順了會慢慢放回）", "job_log.txt")
+    return lv, (f"🖱 主程式優先：畫面延遲 {lag:.0f} ms → 轉檔讓到 {lv * 100:.0f}%" if lv < 0.999 else "")
 
 
 def level() -> float:
@@ -79,6 +111,7 @@ def level() -> float:
 
 def _priority(low: bool):
     """Below-normal process priority while slowed down (new ffmpeg processes inherit it)."""
+    """（以前放慢時把整個程式降優先，連畫面都一起慢；現在一律維持一般，只把轉檔執行緒和 FFmpeg 調低）"""
     if _cache["prio"] == low or os.name != "nt":
         _cache["prio"] = low
         return

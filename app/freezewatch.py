@@ -27,19 +27,58 @@ def _st():
     return app, st
 
 
+TICK = 0.1            # 量畫面順不順：每 0.1 秒拍一下，晚了多少就是「畫面延遲」
+
+
+def _beat(st):
+    now = time.perf_counter()
+    last = st.get("pc")
+    st["pc"] = now
+    st["beat"] = time.time()
+    if last is not None:
+        lag = max(0.0, (now - last) - TICK) * 1000.0
+        h = st.setdefault("lags", [])
+        h.append((st["beat"], lag))
+        if len(h) > 200:
+            del h[:100]
+
+
+def ui_lag(window: float = 5.0) -> float:
+    """最近 window 秒畫面執行緒最慢晚了幾毫秒（主程式順不順；卡住中的話＝已經卡多久）."""
+    try:
+        _app, st = _st()
+    except Exception:
+        return 0.0
+    now = time.time()
+    cur = (now - st.get("beat", now)) * 1000.0 - TICK * 1000.0      # 現在正卡著
+    xs = [lag for t, lag in list(st.get("lags", [])) if now - t <= window]
+    return max([cur] + xs) if xs else max(0.0, cur)
+
+
 def start():
     from PySide6.QtCore import QTimer
     app, st = _st()
     st["gen"] += 1
     g = st["gen"]
-    if st.get("timer") is None:
+    if st.get("timer") is None or st.get("tick") != TICK:
+        if st.get("timer") is not None:
+            try:
+                st["timer"].stop()
+            except Exception:
+                pass
         t = QTimer(app)
-        t.setInterval(500)
-        t.timeout.connect(lambda: st.__setitem__("beat", time.time()))
+        t.setTimerType(Qt_precise())
+        t.setInterval(int(TICK * 1000))
+        t.timeout.connect(lambda: _beat(st))
         t.start()
-        st["timer"] = t
+        st["timer"], st["tick"] = t, TICK
     st["beat"] = time.time()
     threading.Thread(target=_watch, args=(st, g), daemon=True, name="freezewatch").start()
+
+
+def Qt_precise():
+    from PySide6.QtCore import Qt
+    return Qt.PreciseTimer
 
 
 def _stacks(main_id) -> str:
