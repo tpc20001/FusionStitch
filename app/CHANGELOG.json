@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-06",
+  "title": "握手文件加上 Python＋Qt 程式的防當建議",
+  "version": "2.90.1",
+  "items": [
+   "📄 HANDSHAKE_握手協定.md 加「B-2. Python＋Qt 程式額外建議」：gc 只在畫面執行緒做、背景會用的模組先載、ctypes 一定寫型別、當掉也要有紀錄（給 SortCut 等其他程式參考）"
+  ]
+ },
+ {
+  "date": "2026-12-06",
   "title": "電腦版也有硬碟輪流開關",
   "version": "2.90.0",
   "items": [

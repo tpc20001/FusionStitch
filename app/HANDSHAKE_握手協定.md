@@ -62,6 +62,14 @@
 5. **卡住要留紀錄**：背景執行緒每 0.25 秒看畫面心跳，> 0.5 秒沒跳就記下畫面執行緒當下在哪一行（累計，定時寫 LOG）；
    > 4 秒寫完整堆疊。參考 FusionStitch `app/freezewatch.py`。沒有紀錄就不知道要修哪裡。
 
+### B-2. Python＋Qt（PySide6／PyQt）程式額外建議（FusionStitch 2026-12-06 踩過的坑）
+- **gc 只在畫面執行緒做**：`gc.disable()`，畫面執行緒每 0.5 秒照原本門檻 `gc.collect(0/1/2)`（參考 `app/gcmain.py`）。
+  不然視窗物件可能在背景執行緒被收掉，Qt 在錯的執行緒刪它 → 程式偶爾整個掛掉（0xC0000005／0xC0000409）。
+- **背景執行緒會 import 的模組，開程式時先在畫面執行緒 import 一次**（多條執行緒同時第一次 import 偶爾會出事）。
+- **ctypes 呼叫 Windows API 一定寫 argtypes／restype**（HANDLE 用 `wintypes.HANDLE`），用自己的 `ctypes.WinDLL("kernel32")`，
+  不要改共用的 `ctypes.windll.kernel32.X.restype`：64 位元 handle 被截成 32 位元，可能關到別人的 handle。
+- **當掉也要有紀錄**：`faulthandler.enable(file=…, all_threads=True)` 寫進 LOG；`qInstallMessageHandler` 把 Qt 自己的警告／嚴重錯誤寫進 LOG。
+
 ## C. 怎麼驗證有對接好
 - `%LOCALAPPDATA%\AppHandshake\<你的程式>.json` 裡有 `fg`、`ui_lag_ms`、`rules: 6`。
 - 把你的程式切到最前面、動滑鼠：FusionStitch 的 Lv 面板會寫「你正在用 XX，多留 15% 給它」。
