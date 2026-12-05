@@ -215,10 +215,11 @@ class OutputsPage(QWidget):
         go.clicked.connect(run)
         dlg.exec()
 
-    def files(self) -> list[Path]:
+    def files(self, sel=None, recent=None) -> list[Path]:
         import outfolders
         try:
-            sel = self.fsel.currentData() if hasattr(self, "fsel") else ""
+            if sel is None:
+                sel = self.fsel.currentData() if hasattr(self, "fsel") else ""
             folders = [Path(sel)] if sel else outfolders.all_()
             fs = []
             for f in folders:
@@ -235,7 +236,7 @@ class OutputsPage(QWidget):
             fs.sort(key=lambda p: mt[p], reverse=True)
         except OSError:
             return []
-        if self.recent.isChecked():
+        if (self.recent.isChecked() if recent is None else recent):
             cut = time.time() - 86400
             fs = [p for p in fs if mt[p] >= cut]
         return fs
@@ -275,9 +276,41 @@ class OutputsPage(QWidget):
         return QIcon(pm)
 
     def refresh(self, *_):
-        seen = float(cfg("outputs_seen", 0) or 0)
+        """🖱 成品清單（常在網路磁碟、幾百個檔）在背景列、背景讀大小和時間，讀好再回主程式畫出來."""
         self._fill_fsel()
-        fs = self.files()
+        tok = self._ref_tok = object()
+        sel_, rec_ = (self.fsel.currentData() or ""), self.recent.isChecked()
+
+        def bg():
+            try:
+                fs = self.files(sel_, rec_)
+                st = {}
+                for p in fs:
+                    try:
+                        st[p] = p.stat()
+                    except OSError:
+                        pass
+            except Exception:
+                fs, st = [], {}
+            try:
+                self.main.bus.uiCall.emit(lambda: self._refresh_apply(tok, fs, st))
+            except Exception:
+                pass
+        threading.Thread(target=bg, daemon=True, name="outputs-list").start()
+
+    def _st(self, p: Path):
+        st = getattr(self, "_stc", {}).get(p)
+        if st is None:
+            import fscache
+            st = fscache.stat(str(p))
+        return st
+
+    def _refresh_apply(self, tok, fs, stc):
+        if tok is not getattr(self, "_ref_tok", None):
+            return
+        self._stc = stc
+        fs = [p for p in fs if p in stc]
+        seen = float(cfg("outputs_seen", 0) or 0)
         folder = self.fsel.currentData() or self.folder()
         self.where.setText((f"資料夾：{folder}" if self.fsel.currentData() else f"清單裡全部資料夾（目前的成品資料夾：{folder or '—'}）")
                            if folder or self.fsel.count() > 1 else "請先在素材庫選擇素材資料夾")
@@ -285,7 +318,7 @@ class OutputsPage(QWidget):
         total, n_new, n_bad = 0, 0, 0
         self._srcmap = self._sources()
         for p in fs:
-            st = p.stat()
+            st = stc[p]
             total += st.st_size
             new = st.st_mtime > seen
             n_new += new
@@ -310,7 +343,7 @@ class OutputsPage(QWidget):
             b = self._src_bytes(p)
             if b:
                 src_t += b
-                out_t += p.stat().st_size
+                out_t += stc[p].st_size
         saved = (f"　｜原檔 {fmt_bytes(src_t)} → 成品 {fmt_bytes(out_t)}（{out_t / src_t * 100:.0f}%，共省下 {fmt_bytes(src_t - out_t)}）"
                  if src_t and out_t else "")
         self.summary.setText(f"　{len(fs)} 個，共 {fmt_bytes(total)}" + (f"，{n_new} 個是新的" if n_new else "") + saved)
@@ -364,7 +397,9 @@ class OutputsPage(QWidget):
         return m
 
     def _label(self, p: Path, info: dict | None, new: bool) -> str:
-        when = datetime.fromtimestamp(p.stat().st_mtime).strftime("%m/%d %H:%M")
+        st_ = self._st(p)
+        mt_, sz_ = (st_.st_mtime, st_.st_size) if st_ else (0, 0)
+        when = datetime.fromtimestamp(mt_).strftime("%m/%d %H:%M") if mt_ else "—"
         head = ("● 新　" if new else "") + p.name
         src_ = getattr(self, "_srcmap", {}).get(p.name.lower(), "")
         if src_:                                            # 來源：日期資料夾\檔名（完整路徑在滑鼠提示）
@@ -372,14 +407,14 @@ class OutputsPage(QWidget):
             top_ = next((x for x in reversed(parts_[:-1]) if not re.match(r"^\d{3}G[A-Z]{4}$", x, re.I)), "")
             head += f"\n來源 {top_}\\{Path(src_).name}"
         if not info:
-            return f"{head}\n{when}　{fmt_bytes(p.stat().st_size)}"
+            return f"{head}\n{when}　{fmt_bytes(sz_)}"
         ok = self._verdict(p, info)
         tag = "" if ok is True else ("⚠ 不完整　" if ok == "short" else "⚠ 無法讀取　")
         dims = f"{info.get('width', '?')}×{info.get('height', '?')}"
         length = "" if p.suffix.lower() == ".jpg" else fmt_dur(float(info.get("duration") or 0)) + "　"
         import history
-        sv = history.saving_text(self._src_bytes(p), p.stat().st_size)
-        return f"{head}\n{tag}{length}{dims}　{fmt_bytes(p.stat().st_size)}\n" + (sv + "\n" if sv else "") + f"完成 {when}"
+        sv = history.saving_text(self._src_bytes(p), sz_)
+        return f"{head}\n{tag}{length}{dims}　{fmt_bytes(sz_)}\n" + (sv + "\n" if sv else "") + f"完成 {when}"
 
     def _load(self, key: str, sig):
         p = Path(key)
