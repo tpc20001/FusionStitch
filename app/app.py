@@ -136,7 +136,9 @@ class PerfFloat(QWidget):
         g.setVerticalSpacing(1)
         self.rows = {}
         spec = [("cpu", "CPU", "#4dc9ff", 100), ("ram", "記憶體", "#b48cff", 100), ("gpu", "GPU 3D", "#45d483", 100),
-                ("enc", "NVENC", "#f0ad4e", 100), ("dec", "NVDEC", "#ff7eb6", 100), ("temp", "GPU 溫度", "#ff6577", 100)]
+                ("enc", "NVENC", "#f0ad4e", 100), ("dec", "NVDEC", "#ff7eb6", 100), ("temp", "GPU 溫度", "#ff6577", 100),
+                ("ui", "主程式延遲", "#9fe870", 500)]          # 🖱 畫面執行緒晚了幾 ms（越低越順；0.25 秒以上轉檔會讓路）
+        self._ui_hist: list = []
         r = 0
         for key, label, col_, vmax in spec:
             k = QLabel(label); k.setObjectName("k")
@@ -193,6 +195,14 @@ class PerfFloat(QWidget):
                 "gpu": f"{g.get('gpu', 0) or 0:.0f}%" if g else "—", "enc": f"{g.get('enc', 0) or 0:.0f}%" if g else "—",
                 "dec": f"{g.get('dec', 0) or 0:.0f}%" if g else "—",
                 "temp": f"{g.get('temp', 0) or 0:.0f}°C {g.get('power', 0) or 0:.0f}W" if g else "—"}
+        try:
+            import freezewatch
+            lag_ = freezewatch.ui_lag(1.0)
+        except Exception:
+            lag_ = 0.0
+        self._ui_hist = (self._ui_hist + [lag_])[-60:]
+        vals["ui"] = f"{lag_:.0f} ms"
+        hist = dict(hist, ui=self._ui_hist)
         for k, (v, sp) in self.rows.items():
             v.setText(vals[k])
             sp.set_values(hist.get(k, []))
@@ -4004,6 +4014,8 @@ class MainWindow(QMainWindow):
             freezewatch.start()
             import prio                 # 🖱 主程式優先：畫面執行緒高一級、FFmpeg 硬碟／記憶體低優先
             prio.start()
+            import gc                   # 🖱 開程式 10 秒後：已經載入的東西搬到「永久區」，之後 Python 整理記憶體時不用每次掃過，
+            QTimer.singleShot(10000, gc.freeze)   #    少一點突然頓一下（畫面延遲）
             import perfprobe            # 🔬 轉檔時抽樣：時間花在哪一步
             perfprobe.start()
             import cloudlog             # ☁ 有設定才會傳 LOG 到自己的 GitHub 私人倉庫
