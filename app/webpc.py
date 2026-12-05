@@ -31,6 +31,10 @@ def _queue():
     return getattr(_app(), "_fs_queue", None)
 
 
+_UIQ: dict = {}                                       # 排在畫面執行緒、還沒做的手機請求 {id: 排進去的時間}
+_UIQ_LOCK = threading.Lock()
+
+
 def ui(fn, timeout=30.0):
     """Run fn on the Qt thread and return its result."""
     if threading.current_thread() is threading.main_thread():
@@ -38,17 +42,34 @@ def ui(fn, timeout=30.0):
     w = _win()
     if w is None:
         raise RuntimeError("程式視窗還沒準備好")
-    box, ev = {}, threading.Event()
+    # 🖱 畫面執行緒忙的時候，手機每幾秒問一次會在它後面排一長串；以前問的人等不到放棄了，
+    #   那些事情還是會一件一件做完 → 越排越長，主程式永遠動不了。現在：放棄的就不做、排太多就先不收
+    now = time.time()
+    with _UIQ_LOCK:
+        for k_ in [k_ for k_, t_ in _UIQ.items() if now - t_ > 60]:
+            _UIQ.pop(k_, None)                        # （熱更新後舊的不會回來：一分鐘後不算）
+        if len(_UIQ) >= 6:
+            raise RuntimeError("電腦程式忙碌中，請稍後再試")
+    box, ev = {"cancel": False}, threading.Event()
+    key_ = id(box)
 
     def run():
+        with _UIQ_LOCK:
+            _UIQ.pop(key_, None)
+        if box["cancel"]:
+            ev.set()
+            return
         try:
             box["r"] = fn()
         except Exception as e:                        # report, never crash the UI
             box["e"] = e
         finally:
             ev.set()
+    with _UIQ_LOCK:
+        _UIQ[key_] = now
     w.bus.uiCall.emit(run)
     if not ev.wait(timeout):
+        box["cancel"] = True
         raise RuntimeError("電腦程式忙碌中，請稍後再試")
     if "e" in box:
         raise box["e"]
