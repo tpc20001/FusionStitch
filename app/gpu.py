@@ -103,6 +103,19 @@ import contextlib as _contextlib
 _NO_LOCK = _contextlib.nullcontext()
 
 
+def _user_active() -> bool:
+    """有人在用這台電腦（pace 每秒算一次的結果；主程式優先關掉時永遠 False）."""
+    try:
+        import core as _c
+        if _c.cfg("ui_first") is False:
+            return False
+        import pace as _p
+        st = _p._cache.get("state") or {}
+        return bool(st.get("active")) or bool(st.get("ui"))
+    except Exception:
+        return False
+
+
 class _RawGL:
     """The GL calls of the frame loop that take milliseconds, through ctypes (Windows, GL 4.5 direct
     state access). Made for the context that is current when it is created; raises when a function
@@ -147,9 +160,9 @@ class _RawGL:
             bad = True
         return bad
 
-    def upload(self, tex: int, w: int, h: int, comps: int, addr: int):
+    def upload(self, tex: int, w: int, h: int, comps: int, addr: int, release: bool = False):
         self._pixel_store(self.UNPACK_ALIGNMENT, 1)
-        (self._tex_sub if comps == 1 else self._tex_sub_held)(
+        (self._tex_sub if (comps == 1 or release) else self._tex_sub_held)(
             tex, 0, 0, 0, w, h, self.RED if comps == 1 else self.RG, self.UNSIGNED_BYTE, addr)
 
     def read(self, buf: int, n: int, addr: int):
@@ -703,7 +716,8 @@ class GPUStitcher:
     def _upload(self, front, back):
         """Source planes of both lenses (NV12 buffers) into their textures."""
         ysz = self.src_w * self.src_h
-        if self.raw is not None and getattr(self, "raw_upload", RAW_UPLOAD):
+        ui_ = _user_active()                     # 🖱 你在用電腦：送畫面時放開 Python 鎖（主程式不用等這 13 MB 複製完）
+        if self.raw is not None and (getattr(self, "raw_upload", RAW_UPLOAD) or ui_):
             if self._raw_new:
                 self.raw.errors()
             for key, buf in (("f", front), ("b", back)):
@@ -712,7 +726,7 @@ class GPUStitcher:
                     raise ValueError("frame buffer smaller than one NV12 frame")
                 ty, tuv = self.src[key]
                 addr = a.ctypes.data
-                self.raw.upload(tuv.glo, self.src_w // 2, self.src_h // 2, 2, addr + ysz)
+                self.raw.upload(tuv.glo, self.src_w // 2, self.src_h // 2, 2, addr + ysz, release=ui_)
                 self.raw.upload(ty.glo, self.src_w, self.src_h, 1, addr)
             if not self._raw_new:
                 return
