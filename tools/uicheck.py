@@ -8,6 +8,26 @@ import traceback
 from pathlib import Path
 
 faulthandler.enable()                           # 程式直接掛掉（C 層）時也印出每條執行緒在哪
+
+
+def _exit_trace(kind):
+    def w(*a, **k):
+        try:
+            sys.__stdout__.write(f"\nEXITCALL {kind}{a}\n" + "".join(traceback.format_stack()) + "\n")
+            sys.__stdout__.flush()
+            faulthandler.dump_traceback(all_threads=True)
+        except Exception:
+            pass
+        return _orig_exit[kind](*a, **k)
+    return w
+
+
+_orig_exit = {"os._exit": os._exit, "sys.exit": sys.exit}
+os._exit = _exit_trace("os._exit")
+sys.exit = _exit_trace("sys.exit")
+import atexit  # noqa: E402
+atexit.register(lambda: (sys.__stdout__.write("\nATEXIT（程式正常結束流程）\n"), sys.__stdout__.flush(),
+                         faulthandler.dump_traceback(all_threads=True)))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
@@ -250,6 +270,6 @@ for k_, v_ in _MAINIO.most_common(25):
     print(f"MAINIO {v_:5d}  {k_}", flush=True)
 if errors:
     print("UICHECK FAILED:\n" + "\n".join(errors), flush=True)
-    os._exit(1)
+    _orig_exit["os._exit"](1)
 print("UICHECK OK", flush=True)
-os._exit(0)
+_orig_exit["os._exit"](0)
