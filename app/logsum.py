@@ -96,6 +96,18 @@ def make(minutes: float = 120) -> str:
             out.append("\n" + su[-1])
     except Exception:
         pass
+    try:                                                  # 💥 程式突然不見的紀錄（fatal_log.txt，最近一次）
+        fp = core.LOG_DIR / "fatal_log.txt"
+        if fp.exists() and time.time() - fp.stat().st_mtime < 3 * 86400:
+            with open(fp, "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 60_000))
+                tx = f.read().decode("utf-8", "replace")
+            k = max(tx.rfind("Windows fatal exception"), tx.rfind("Fatal Python error"))
+            if k >= 0:
+                out.append("\n💥 程式當掉過（fatal_log 最近一次）：\n  " + tx[k:k + 2500].replace("\n", "\n  "))
+    except Exception:
+        pass
     fails = [s for _t, s in L if "FAILED" in s or "失敗" in s[:40]]
     if fails:
         out.append(f"\n✖ 失敗 {len(fails)} 次，最近 3 個")

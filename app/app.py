@@ -36,6 +36,7 @@ import media
 import updater
 from ui_common import Histogram, NavDelegate, ParamRow, Sparkline, TC, app_icon, card, stylesheet
 
+_FATAL_F = None
 PAGE_LIBRARY, PAGE_EDITOR, PAGE_QUEUE, PAGE_PERF, PAGE_SETTINGS, PAGE_UPDATE, PAGE_CHANGELOG, PAGE_LOG, PAGE_HELP, PAGE_OUTPUTS, PAGE_QUICK = range(11)
 
 
@@ -4976,7 +4977,23 @@ def main(launcher_info: dict | None = None):
 
     def excepthook(t, v, tb):
         core.log("UNCAUGHT\n" + "".join(traceback.format_exception(t, v, tb)), "crash_log.txt")
+        try:
+            core.log_flush()                    # 當掉的紀錄馬上寫進檔案（不等背景那條）
+        except Exception:
+            pass
     sys.excepthook = excepthook
+    try:                                        # 💥 程式突然不見（C 層當掉）：每條執行緒當下在哪寫進 LOG\fatal_log.txt
+        import faulthandler
+        global _FATAL_F
+        fp_ = core.LOG_DIR / "fatal_log.txt"
+        if fp_.exists() and fp_.stat().st_size > 5 << 20:
+            os.replace(fp_, fp_.with_suffix(".old.txt"))
+        _FATAL_F = open(fp_, "a", encoding="utf-8")
+        _FATAL_F.write(f"\n=== start V{APP_VERSION} {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+        _FATAL_F.flush()
+        faulthandler.enable(file=_FATAL_F, all_threads=True)
+    except Exception as e:
+        core.log(f"faulthandler: {e}")
     core.log(f"start V{APP_VERSION} launcher={launcher_info}")
     cli_auto = None
     if "--auto" in sys.argv:
