@@ -304,6 +304,7 @@ def tick():
     _S["busy"] = True
 
     def go():
+        core.low_thread_priority()          # 🖱 背景雜事：排在畫面和你在用的程式後面
         try:
             run_once()
         except Exception as e:

@@ -85,6 +85,7 @@ def start(paths: list[str]) -> dict:
     _S.update(busy=True, done=0, total=len(paths), cur="", ok=[], fail=[], cancel=False)
 
     def run():
+        core.low_thread_priority()          # 🖱 背景雜事：排在畫面和你在用的程式後面
         try:
             for p in paths:
                 if _S["cancel"]:

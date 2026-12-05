@@ -177,6 +177,7 @@ def backfill(jobs: list) -> int:
 def startup(q) -> None:
     """開程式 20 秒後在背景：把這台知道「轉過」的補寫進共用紀錄（佇列裡完成的、最近用過的素材資料夾）."""
     def go():
+        core.low_thread_priority()          # 🖱 背景雜事：排在畫面和你在用的程式後面
         time.sleep(20)
         try:
             backfill(list(getattr(q, "jobs", []) or []))

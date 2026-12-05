@@ -115,6 +115,7 @@ def start() -> None:
     _S["started"] = True
 
     def loop():
+        core.low_thread_priority()          # 🖱 背景雜事：排在畫面和你在用的程式後面
         time.sleep(90)
         last_busy = 0.0
         while True:

@@ -78,6 +78,7 @@ def scan_async(folders) -> dict:
     _C.update(scanning=True, done=0, total=len(files), found=None)
 
     def run():
+        core.low_thread_priority()          # 🖱 背景雜事：排在畫面和你在用的程式後面
         res = []
         try:
             for p in files:
