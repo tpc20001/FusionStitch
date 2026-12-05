@@ -1018,6 +1018,17 @@ def why_not_full(d: dict, g: dict, drives: list, q) -> list:
     run = [j for j in (q.jobs if q else []) if j.status == "running"]
     if not run:
         return [{"lv": "info", "t": "現在沒有在轉檔，所以不會跑滿（上面的使用率是整台電腦的）。"}]
+    try:                                               # 🖱 主程式優先：現在有沒有在讓
+        import pace as _pc
+        import freezewatch as _fw
+        ps_ = _pc.state()
+        lag_ = _fw.ui_lag(3.0)
+        if ps_.get("ui"):
+            out.append({"lv": "info", "t": ps_["ui"] + "：主程式不准卡，所以轉檔先讓一下（畫面順了會慢慢放回）。"})
+        elif ps_.get("active"):
+            out.append({"lv": "ok", "t": f"🖱 你正在用電腦：主程式畫面延遲 {lag_:.0f} ms（順）。轉檔的 CPU／硬碟／顯示卡都排在你在用的程式後面。"})
+    except Exception:
+        pass
     cpu = float(d.get("cpu") or 0)
     gu, en, de = float(g.get("gpu") or 0), float(g.get("enc") or 0), float(g.get("dec") or 0)
     mu, mt = float(g.get("mem_used") or 0), float(g.get("mem_total") or 0)
