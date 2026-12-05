@@ -112,6 +112,25 @@ def _where(main_id) -> str:
     return " ← ".join(f"{x.filename.split(chr(92))[-1].split('/')[-1]}:{x.lineno} {x.name}" for x in reversed(pick))
 
 
+_HOT2: dict = {}
+_IDLE_FN = ("wait", "sleep", "select", "accept", "get", "_wait_for_tstate_lock", "readinto", "read", "recv", "_recv",
+            "serve_forever", "_watch", "loop", "_loop", "join", "acquire", "poll", "_peek_wait")
+
+
+def _others(main_id) -> list:
+    """別的執行緒（不是在等、不是在睡的）現在在哪一行."""
+    out = []
+    names = {t.ident: t.name for t in threading.enumerate()}
+    for tid, f in sys._current_frames().items():
+        if tid == main_id or names.get(tid) in ("freezewatch", "prio", "perfprobe"):
+            continue
+        if f.f_code.co_name in _IDLE_FN:
+            continue
+        fn = f.f_code.co_filename.split(chr(92))[-1].split("/")[-1]
+        out.append(f"{fn}:{f.f_lineno} {f.f_code.co_name}（{(names.get(tid) or '')[:16]}）")
+    return out
+
+
 def hot_spots(n: int = 6) -> list:
     return sorted(_HOT.items(), key=lambda x: -x[1])[:n]
 
@@ -128,16 +147,21 @@ def _watch(st, g):
                 w = _where(st["main"])
                 if w:
                     _HOT[w] = _HOT.get(w, 0.0) + 0.25
+                for w2 in _others(st["main"]):             # 同一時間別的執行緒在哪（佔著 Python 鎖的多半在這裡面）
+                    _HOT2[w2] = _HOT2.get(w2, 0.0) + 0.25
             except Exception:
                 pass
         if time.time() - last_rep > 300 and _HOT:
             last_rep = time.time()
             try:
-                core.log("🖱 這 5 分鐘畫面慢的地方（累計秒數）：\n" + "\n".join(f"  {v:.1f} 秒  {w}" for w, v in hot_spots()),
+                core.log("🖱 這 5 分鐘畫面慢的地方（累計秒數）：\n" + "\n".join(f"  {v:.1f} 秒  {w}" for w, v in hot_spots())
+                         + "\n  同時別的執行緒在：\n" + "\n".join(f"  {v:.1f} 秒  {w}" for w, v in
+                                                          sorted(_HOT2.items(), key=lambda x: -x[1])[:8]),
                          "freeze_log.txt")
             except Exception:
                 pass
             _HOT.clear()
+            _HOT2.clear()
         k += 1
         if k % 4:
             continue
