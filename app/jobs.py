@@ -853,6 +853,13 @@ class JobQueue:
                     mem_ok = psutil.virtual_memory().available > 2.5 * 2 ** 30
                 except Exception:
                     pass
+                try:                               # 🎮 顯示記憶體剩不到 1.5 GB：也先不開（你的瀏覽器、影片也要用顯示卡記憶體）
+                    from PySide6.QtWidgets import QApplication
+                    g_ = dict(getattr(getattr(QApplication.instance(), "_fs_perf", None), "gpu", {}) or {})
+                    if g_.get("mem_total") and float(g_["mem_total"]) - float(g_.get("mem_used") or 0) < 1536:
+                        mem_ok = False
+                except Exception:
+                    pass
             if len(busy_) >= limit or not prep_ok or not mem_ok or len(act) >= limit + 2:
                 self.cv.wait(2)
                 return
@@ -1632,6 +1639,17 @@ def run_video(job: Job):
                     core.log(f"💾 可用記憶體 {avail:.1f} GB：這支先同時轉 {fit} 段（原本 {n_workers} 段），留記憶體給你在用的程式",
                              "job_log.txt")
                     n_workers = fit
+            except Exception:
+                pass
+            try:                                  # 🎮 顯示記憶體：一段約 1.5 GB（拼接表、解碼器、壓縮器），留 1 GB 給你在用的程式
+                from PySide6.QtWidgets import QApplication
+                g_ = dict(getattr(getattr(QApplication.instance(), "_fs_perf", None), "gpu", {}) or {})
+                if g_.get("mem_total"):
+                    free_v = float(g_["mem_total"]) - float(g_.get("mem_used") or 0)
+                    fit_v = max(1, int((free_v - 1024) // 1500))
+                    if fit_v < n_workers:
+                        core.log(f"🎮 顯示記憶體剩 {free_v / 1024:.1f} GB：這支先同時轉 {fit_v} 段（原本 {n_workers} 段）", "job_log.txt")
+                        n_workers = fit_v
             except Exception:
                 pass
             job.n_workers_used = n_workers
