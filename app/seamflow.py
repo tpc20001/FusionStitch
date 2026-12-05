@@ -116,6 +116,8 @@ def load(path: str | None) -> dict | None:
         import os
         k = (path, os.path.getmtime(path))
         if k not in _cache:
+            while len(_cache) >= 4:                      # 💾 只記最近 4 支（每份接縫流場幾十 MB，開過很多支記憶體會一直長）
+                _cache.pop(next(iter(_cache)))
             z = np.load(path)
             _cache[k] = {"flow": z["flow"].astype(np.float32), "band": float(z["band"])}
         return _cache[k]

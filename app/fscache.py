@@ -14,6 +14,8 @@ def _now(path):
         st = os.stat(path)
     except OSError:
         st = None
+    if len(_C) > 50000:                              # 💾 開好幾天、看過很多資料夾：太多就整個重來（只是快取）
+        _C.clear()
     _C[path] = (time.time(), st)
     return st
 

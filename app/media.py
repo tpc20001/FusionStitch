@@ -39,6 +39,8 @@ def probe(path: str) -> dict:
         mt = c[1]
     else:
         mt = os.path.getmtime(path)
+        if len(_MT) > 20000:
+            _MT.clear()
         _MT[path] = (now, mt)
     return _probe_cached(path, mt)
 
@@ -112,6 +114,8 @@ def timeline(files: list[str]) -> Timeline:
     if c and _t.time() - c[0] < 600:
         return c[1]
     tl = _timeline(files)
+    if len(_TLC) > 5000:                             # 💾 只是快取：太多就重來
+        _TLC.clear()
     _TLC[k] = (_t.time(), tl)
     return tl
 

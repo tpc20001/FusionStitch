@@ -290,6 +290,8 @@ def load_cube(path: str) -> np.ndarray:
         raise ValueError("不是有效的 3D .cube LUT")
     a = flat[:size ** 3 * 3].astype(np.float32).reshape(size, size, size, 3)
     a = (a - np.array(dmin, np.float32)) / (np.array(dmax, np.float32) - np.array(dmin, np.float32))
+    while len(_lut_cache) >= 8:                      # 💾 只記最近 8 個 LUT（65 格的一個 3 MB）
+        _lut_cache.pop(next(iter(_lut_cache)))
     _lut_cache[key] = np.clip(a, 0, 1)
     return _lut_cache[key]
 

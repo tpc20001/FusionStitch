@@ -957,6 +957,7 @@ class JobQueue:
                 job.message = f"⚠ 失敗：{str(e)[:160]}（{delay} 秒後自動重試，第 {job.retries}/{n_max} 次）"
                 core.log(f"JOB {job.id} retry {job.retries}/{n_max} in {delay}s", "job_log.txt")
         job.finished = time.time()
+        job._live = None                     # 💾 手機看轉檔畫面的那張小圖：轉完就放掉（以前每支完成的都留著，幾百支吃掉幾百 MB）
         core.log(f"JOB {job.id} {job.status}: {job.output} {job.message}", "job_log.txt")
         self.save()
         for cb in list(self.listeners):
