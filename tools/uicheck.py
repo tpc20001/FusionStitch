@@ -35,6 +35,18 @@ sys.path.insert(0, str(ROOT / "app"))
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from PySide6.QtCore import qInstallMessageHandler  # noqa: E402
+
+
+def _qt_msg(mode, ctx, msg):                   # Qt 自己的訊息（含當掉前的 qFatal）馬上印出來，不被緩衝吃掉
+    try:
+        sys.__stdout__.write(f"QTMSG {int(mode)} {msg}\n")
+        sys.__stdout__.flush()
+    except Exception:
+        pass
+
+
+qInstallMessageHandler(_qt_msg)
 QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
 app = QApplication(sys.argv)
 errors = []
