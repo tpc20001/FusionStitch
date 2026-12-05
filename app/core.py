@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.83.1"
+APP_VERSION = "2.83.2"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -233,7 +233,8 @@ def place_file(src: str, dest: str, log_file: str = "job_log.txt") -> str:
             continue
         except OSError:                           # another drive: copy then swap in
             tmp = c.with_name(c.name + ".moving")
-            shutil.copyfile(src, tmp)
+            with bg_io():                         # 💾 跨磁碟搬成品：硬碟 I/O 排在你在用的程式後面
+                shutil.copyfile(src, tmp)
             fsync_path(tmp)
             if os.path.getsize(tmp) != os.path.getsize(src):      # never delete the original of a bad copy
                 os.remove(tmp)
@@ -275,3 +276,30 @@ def ui_thread_priority() -> None:
         k.SetThreadPriority(k.GetCurrentThread(), 1)         # THREAD_PRIORITY_ABOVE_NORMAL
     except Exception:
         pass
+
+
+import contextlib as _ctx
+
+
+@_ctx.contextmanager
+def bg_io():
+    """這段時間這條執行緒用「背景模式」（Windows：硬碟 I/O、記憶體優先權調低）：搬大檔時不搶你在用的硬碟.
+    設定 ui_first=False 就不用."""
+    on = False
+    if sys.platform == "win32" and cfg("ui_first") is not False:
+        try:
+            import ctypes
+            k = ctypes.windll.kernel32
+            on = bool(k.SetThreadPriority(k.GetCurrentThread(), 0x00010000))      # THREAD_MODE_BACKGROUND_BEGIN
+        except Exception:
+            on = False
+    try:
+        yield
+    finally:
+        if on:
+            try:
+                import ctypes
+                k = ctypes.windll.kernel32
+                k.SetThreadPriority(k.GetCurrentThread(), 0x00020000)             # THREAD_MODE_BACKGROUND_END
+            except Exception:
+                pass

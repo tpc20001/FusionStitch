@@ -39,18 +39,25 @@ import collections  # noqa: E402
 import subprocess as _sp  # noqa: E402
 import threading as _th  # noqa: E402
 _MAINIO = collections.Counter()
+_IN = [False]
 
 
 def _spy(mod, name):
     orig = getattr(mod, name)
 
     def w(*a, **k):
-        if _th.current_thread() is _th.main_thread():
-            st = traceback.extract_stack()[:-1]
-            own = [x for x in st if os.sep + "app" + os.sep in x.filename or "/app/" in x.filename]
-            if own:
-                x = own[-1]
-                _MAINIO[f"{name} ← {os.path.basename(x.filename)}:{x.lineno} {x.name}"] += 1
+        if _th.current_thread() is _th.main_thread() and not _IN[0]:
+            _IN[0] = True
+            try:
+                f = sys._getframe(1)              # 自己走堆疊，不用 traceback（它會讀原始檔又呼叫 os.stat → 無限遞迴）
+                while f is not None:
+                    fn = f.f_code.co_filename
+                    if os.sep + "app" + os.sep in fn or "/app/" in fn:
+                        _MAINIO[f"{name} ← {os.path.basename(fn)}:{f.f_lineno} {f.f_code.co_name}"] += 1
+                        break
+                    f = f.f_back
+            finally:
+                _IN[0] = False
         return orig(*a, **k)
     setattr(mod, name, w)
 
