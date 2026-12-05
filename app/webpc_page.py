@@ -27,7 +27,7 @@ nav{display:flex;gap:6px;padding:0 10px 8px}
 nav button{flex:2;background:var(--tab);border:1px solid var(--line);color:var(--sub);border-radius:9px;padding:8px 0;font-weight:700;white-space:nowrap}
 nav button.on{background:var(--tabon);border-color:var(--tabline);color:var(--strong)}
 nav button.tset{flex:1;font-size:13px}
-nav em{font-style:normal;margin-left:5px;background:var(--green);color:#06210f;border-radius:9px;padding:0 6px;font-size:11px}
+nav em{font-style:normal;margin-left:5px;background:var(--green);color:#06210f;border-radius:9px;padding:0 6px;font-size:11px}nav em.nw{background:#f0c040;color:#2a2000;margin-left:3px}
 main{padding:10px 10px calc(30px + var(--safe))}
 .empty{color:var(--sub);text-align:center;padding:34px 0}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px}
@@ -223,7 +223,7 @@ video{width:100%;border-radius:8px;background:#000;margin-top:6px}
 .lc.live{border-color:#1f5c3a}.lc.bad{border-color:#6b2a33}.lc.run{border-color:#2b6a9c}.lc.wait{border-color:#6b5a14}
 </style></head><body>
 <header><div class="bar"><div class="logo"><span class="lgi"><img src="/icon.svg" alt=""><!--PCB--></span>FusionStitch<span class="pc" id="pcn"><!--PCN--></span></div><button id="inst" class="inst" hidden>📲 安裝 App</button><div class="rt"><button type="button" class="lvb" id="lvb" title="🤝 效能分配（跟 SortCut、ComfyRemote）：點一下看詳細"><span class="lvbars"><i style="height:5px"></i><i style="height:6px"></i><i style="height:7px"></i><i style="height:8px"></i><i style="height:9px"></i><i style="height:10px"></i><i style="height:11px"></i><i style="height:12px"></i><i style="height:13px"></i><i style="height:14px"></i></span><b>Lv–</b></button><div id="clk" class="clk"></div><span class="ver" id="ver" title="程式版本">V</span></div></div>
-<nav id="tabs"><button data-t="quick">★ 快速轉檔</button><button data-t="queue">轉檔佇列<em id="nq" hidden></em></button><button data-t="outs">成品<em id="no" hidden></em></button><button data-t="tools" class="tset">工具</button><button data-t="set" class="tset">設定</button></nav></header>
+<nav id="tabs"><button data-t="quick">★ 快速轉檔</button><button data-t="queue">轉檔佇列<em id="nq" hidden title="正在轉"></em><em id="nw" class="nw" hidden title="排隊中"></em></button><button data-t="outs">成品<em id="no" hidden></em></button><button data-t="tools" class="tset">工具</button><button data-t="set" class="tset">設定</button></nav></header>
 <main id="v"></main><div class="toast" id="toast"></div>
 <script>
 "use strict";
@@ -1037,7 +1037,8 @@ function edbSeen(){return +lsGet("fs_edb_seen",NaN);}
 function edbMark(){const d=EDB.d;if(!d)return;lsSet("fs_edb_seen",String(d.files+d.pend));edbPaint();}
 async function edbPoll(){let d=null;try{d=await J("/api/badge");}catch(e){}if(!d||!d.ok)return;EDB.d=d;
   if(isNaN(edbSeen())||edbSeen()>d.files+d.pend)edbMark();const w=document.getElementById("sysPop");if(w&&w.dataset.t==="ed")edbMark();edbPaint();
-  const nq=$("#nq");if(nq){nq.hidden=!d.run;nq.textContent=d.run;}}
+  const nq=$("#nq");if(nq){nq.hidden=!d.run;nq.textContent=d.run;}
+  const nw=$("#nw");if(nw){nw.hidden=!d.wait;nw.textContent=d.wait||"";}}
 function edbPaint(){const d=EDB.d,b=document.querySelector('#sysFab [data-t="ed"]');if(!d||!b)return;const n=Math.max(0,d.files+d.pend-(edbSeen()||0)),N=b.querySelector(".fbN"),R=b.querySelector(".fbR");
   N.hidden=!n;N.textContent=n>99?"99+":"+"+n;R.hidden=!d.run;R.textContent=d.run;R.title=`正在轉 ${d.run} 個工作`;}
 const SYSPOP_T={pf:"📊 電腦效能",bg:"🖥 後台狀態",ed:"✂ 轉檔"};

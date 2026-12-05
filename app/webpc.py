@@ -1276,7 +1276,8 @@ def badge() -> dict:
     q = _queue()
     js = list(q.jobs) if q else []
     return {"ok": True, "files": sum(1 for j in js if j.status == "done" and not j.opts.get("auto")),
-            "pend": 0, "run": sum(1 for j in js if j.status == "running")}
+            "pend": 0, "run": sum(1 for j in js if j.status == "running"),
+            "wait": sum(1 for j in js if j.status == "queued")}
 
 
 def issues() -> dict:
