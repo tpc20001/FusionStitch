@@ -332,20 +332,20 @@ class QuickPage(QWidget):
         preset = self.preset.currentData()
         self.b_multi.setEnabled(False)
         # 1) 背景先讀好每支影片的資訊（畫面不卡、按鈕上看得到進度）
-        st = {"txt": "準備中…", "done": False}
-        th = threading.Thread(target=lambda: (self.main.warm_folders(sel, lambda t: st.update(txt=t)), st.update(done=True)),
-                              daemon=True, name="warm-folders")
-        th.start()
-        while not st["done"]:
+        st = {"txt": "準備中…", "done": False, "plan": None}
+
+        def bg():
+            try:
+                st["plan"] = self.main.plan_folders(sel, lambda t: st.update(txt=t))
+            finally:
+                st["done"] = True
+        threading.Thread(target=bg, daemon=True, name="plan-folders").start()
+        while not st["done"]:                           # （畫面照常動：每 0.1 秒處理一次畫面事件）
             self.b_multi.setText("讀取中… " + st["txt"])
             QApplication.processEvents()
-            th.join(0.1)
-
-        def prog(t):
-            self.b_multi.setText("加入中… " + t)
-            QApplication.processEvents()
-        try:                                            # 2) 加入佇列（資訊都讀好了，很快）
-            res = self.main.queue_folders(sel, preset, prog)
+            time.sleep(0.1)
+        try:                                            # 2) 加入佇列（掃描、判斷、資訊都在背景做好了，很快）
+            res = self.main.queue_planned(st["plan"] or {}, preset)
         finally:
             self._multi_all(False)
         add = sum(a for a, _ in res.values())

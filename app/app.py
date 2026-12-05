@@ -4316,6 +4316,61 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
 
+    @staticmethod
+    def plan_folders(folders_, progress=None) -> dict:
+        """(背景執行緒) 掃資料夾＋判斷哪些要加（不完整、轉過的先挑掉）＋讀好影片資訊.
+        回傳 {folder: {"add": [clip...], "skip": n}}，再交給 queue_planned（畫面執行緒，很快）."""
+        import clips as clips_mod
+        import donemark
+        plan = {}
+        for i, f in enumerate(folders_):
+            add, skip = [], 0
+            try:
+                cs = clips_mod.scan(f)
+            except Exception as e:
+                core.log(f"plan_folders scan {f}: {e}")
+                cs = []
+            dfs = donemark.folders_for(str(output_folder(f)))
+            for j, c in enumerate(cs):
+                if progress:
+                    progress(f"{os.path.basename(f)}（{i + 1}/{len(folders_)}）：{j + 1}/{len(cs)}")
+                if not c.get("complete") or c.get("kind") != "video":
+                    skip += 1
+                    continue
+                try:
+                    if donemark.find(c, clip_meta(c), None, dfs):
+                        skip += 1
+                        continue
+                    media.timeline(c["front"])
+                    for p_ in c["front"] + c["back"]:
+                        media.probe(p_)
+                    add.append(c)
+                except Exception as e:
+                    core.log(f"plan_folders {f} {c.get('id')}: {e}")
+                    skip += 1
+            plan[f] = {"add": add, "skip": skip}
+        return plan
+
+    def queue_planned(self, plan, preset=None) -> dict:
+        """(畫面執行緒) 照 plan_folders 的結果加入佇列：資訊都讀好了，不碰網路磁碟的掃描."""
+        import folders
+        res = {}
+        q = job_queue()
+        q.import_begin()
+        try:
+            for f, pl in plan.items():
+                add, skip = 0, pl["skip"]
+                for c in pl["add"]:
+                    if self.queue_clip(c["id"], preset, folder=f, clip=c):
+                        add += 1
+                    else:
+                        skip += 1
+                res[f] = (add, skip)
+                folders.remember("footage", f)
+        finally:
+            q.import_end()
+        return res
+
     def queue_folders(self, folders_, preset=None, progress=None) -> dict:
         """📂 一次把好幾個素材資料夾的影片加入佇列（每個資料夾自己一批）。
         跳過：不完整、已經在佇列、成品已經存在、以前轉過（✓ 已轉過）。回傳 {folder: (加入, 略過)}."""
