@@ -790,9 +790,8 @@ class LibraryPage(QWidget):
             self.main.open_clip(ids[0])
 
     def _quick(self, ids, preset):
-        n = sum(1 for cid in ids if self.main.queue_clip(cid, preset))
-        self.main.toast(f"已加入 {n} 個轉檔工作" + ("（GoPro 對標 4K）" if preset == "gopro4k" else ""))
-        self.refresh_status()
+        self.main.queue_many(ids, preset, lambda n: self.main.toast(
+            f"已加入 {n} 個轉檔工作" + ("（GoPro 對標 4K）" if preset == "gopro4k" else "")))
 
     def quick_gopro(self):
         ids = self.selected_ids()
@@ -802,11 +801,7 @@ class LibraryPage(QWidget):
         self._quick(ids, "gopro4k")
 
     def queue_selected(self):
-        n = 0
-        for cid in self.selected_ids():
-            if self.main.queue_clip(cid):
-                n += 1
-        self.main.toast(f"已加入 {n} 個轉檔工作")
+        self.main.queue_many(self.selected_ids(), None, lambda n: self.main.toast(f"已加入 {n} 個轉檔工作"))
 
     def auto_process(self, ids=None, confirm=True):
         ids = ids or self.selected_ids() or [cid for cid, r in self.rows.items() if self.table.item(r, self.ST).text() == ""]
@@ -839,8 +834,7 @@ class LibraryPage(QWidget):
                                 f"用目前的校正與輸出設定（{jobs.all_presets().get(preset, {}).get('label', preset)}）"
                                 f"轉檔 {len(todo)} 組未轉檔的素材？") != QMessageBox.Yes:
             return
-        n = sum(1 for cid in todo if self.main.queue_clip(cid))
-        self.main.toast(f"已加入 {n} 個轉檔工作")
+        self.main.queue_many(todo, None, lambda n: self.main.toast(f"已加入 {n} 個轉檔工作"))
         self.main.go(PAGE_QUEUE)
 
 
@@ -4115,6 +4109,59 @@ class MainWindow(QMainWindow):
         pk = m.group(2) if m.group(2) in jobs.all_presets() else None
         return self.queue_clip(cid, pk)
 
+    def queue_many(self, ids, preset=None, done=None, label="加入佇列"):
+        """📥 一次加很多支（不卡畫面）：
+        1) 背景先把每支的檔案資訊讀好（ffprobe 走網路磁碟，一支可能 1～2 秒；以前在畫面執行緒一支一支讀，80 支就卡好幾分鐘）
+        2) 讀好後在畫面執行緒每次加 4 支、中間讓畫面喘口氣
+        3) 全部加完 3 秒後才開始轉（job_queue().import_begin/end）。done(n) 在加完時呼叫."""
+        ids = [cid for cid in ids if self.clips.get(cid)]
+        if not ids:
+            if done:
+                done(0)
+            return
+        q = job_queue()
+        q.import_begin()
+        cs = [self.clips[cid] for cid in ids]
+        st = {"i": 0, "done": False, "n": 0}
+
+        def warm():
+            for k, c in enumerate(cs):
+                st["i"] = k
+                try:
+                    if c["kind"] == "video" and c["front"]:
+                        media.timeline(c["front"])
+                    for p in c["front"] + c["back"]:
+                        media.probe(p)
+                except Exception:
+                    pass
+            st["done"] = True
+        threading.Thread(target=warm, daemon=True, name="queue-warm").start()
+
+        def poll():
+            if not st["done"]:
+                self.statusBar().showMessage(f"📥 {label}：先讀影片資訊 {st['i'] + 1}/{len(cs)}（全部進來才開始轉）", 2000)
+                QTimer.singleShot(150, poll)
+                return
+            add_chunk(0)
+
+        def add_chunk(i):
+            for cid in ids[i:i + 4]:
+                if self.queue_clip(cid, preset):
+                    st["n"] += 1
+            if i + 4 < len(ids):
+                self.statusBar().showMessage(f"📥 {label}：{min(len(ids), i + 4)}/{len(ids)}", 2000)
+                QTimer.singleShot(0, lambda: add_chunk(i + 4))
+                return
+            q.import_end()
+            self.statusBar().showMessage(f"📥 已加入 {st['n']} 個轉檔工作（全部進來了，3 秒後開始轉）", 8000)
+            try:
+                self.library.refresh_status()
+            except Exception:
+                pass
+            if done:
+                done(st["n"])
+        QTimer.singleShot(0, poll)
+
     def queue_clip(self, cid, preset=None, folder=None, clip=None) -> bool:
         """Queue with the saved calibration and the current output settings (or the given preset).
         folder/clip: queue a clip of another footage folder (📂 複選資料夾) without switching to it.
@@ -4209,8 +4256,18 @@ class MainWindow(QMainWindow):
         clip["folder"] = folder or self.folder
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         q.add(clip, opts)
-        self.toast(f"已加入佇列：{Path(out).name}")
-        self.library.refresh_status()
+        if not quiet:
+            self.toast(f"已加入佇列：{Path(out).name}")
+        if not getattr(self, "_lib_refresh_soon", False):      # 一次加很多支：素材庫狀態只在最後更新一次
+            self._lib_refresh_soon = True
+
+            def _r():
+                self._lib_refresh_soon = False
+                try:
+                    self.library.refresh_status()
+                except Exception:
+                    pass
+            QTimer.singleShot(800, _r)
         return True
 
     @staticmethod

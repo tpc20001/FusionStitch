@@ -553,10 +553,14 @@ class JobQueue:
     def save(self):
         """連續存很多次（例：一次加入幾百支）時合併成一次：0.5 秒內再存 → 0.6 秒後統一寫一次."""
         now = time.time()
-        if now - getattr(self, "_last_save", 0.0) < 0.5:
+        if now - getattr(self, "_last_save", 0.0) < 0.5 or threading.current_thread() is threading.main_thread():
+            # 🖱 畫面執行緒不寫檔：寫檔要 fsync，轉檔把硬碟吃滿時一次可能好幾秒，畫面就卡住 → 交給背景
             if not getattr(self, "_save_pending", False):
                 self._save_pending = True
-                t = threading.Timer(0.6, self._save_now); t.daemon = True; t.start()
+                t = threading.Timer(0.6 if now - getattr(self, "_last_save", 0.0) < 0.5 else 0.05, self._save_now)
+                t.daemon = True
+                t.name = "queue-save"
+                t.start()
             return
         self._save_now()
 

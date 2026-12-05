@@ -208,6 +208,22 @@ def scan(folder: str) -> dict:
 
 
 def queue_clips(ids: list, preset: str | None) -> dict:
+    # 先在網頁執行緒（不是畫面）把每支的檔案資訊讀好，畫面那邊加入時就不用等網路磁碟
+    try:
+        import media
+        w0 = _win()
+        for cid in ids:
+            c = (getattr(w0, "clips", {}) or {}).get(cid)
+            if c and c.get("kind") == "video" and c.get("front"):
+                try:
+                    media.timeline(c["front"])
+                    for p in c["front"] + c["back"]:
+                        media.probe(p)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
     def go():
         w = _win()
         n = sum(1 for cid in ids if w.queue_clip(cid, preset or None))

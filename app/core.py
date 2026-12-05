@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.81.0"
+APP_VERSION = "2.81.1"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -115,15 +115,30 @@ def cfg(key, default=None):
 def set_cfg(key, value, save=True):
     with _lock:
         settings()[key] = value
-        if save:
-            save_settings()
+    if save:
+        save_settings()
+
+
+_SAVE_SET = threading.Lock()
 
 
 def save_settings():
+    """先在鎖裡拍一份，寫檔在鎖外面：別的執行緒（含畫面）讀設定不用等硬碟."""
     with _lock:
-        tmp = SETTINGS_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(settings(), ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, SETTINGS_FILE)
+        txt = json.dumps(settings(), ensure_ascii=False, indent=1)
+    with _SAVE_SET:
+        tmp = SETTINGS_FILE.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_text(txt, encoding="utf-8")
+        for i in range(10):
+            try:
+                os.replace(tmp, SETTINGS_FILE)
+                return
+            except PermissionError:          # Windows：防毒／備份正在讀
+                time.sleep(0.05 * (i + 1))
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
 
 _LOGN = {"n": 0}

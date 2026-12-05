@@ -590,13 +590,11 @@ class QuickPage(QWidget):
 
     def start(self):
         ids = self._selected()
-        n = sum(1 for cid in ids if self.main.queue_clip(cid, self.preset.currentData()))
-        try:
-            self.main.library.refresh_status()
-        except Exception:
-            pass
-        self.main.statusBar().showMessage(f"已加入 {n} 個轉檔工作", 6000)
-        QTimer.singleShot(300, self.fill)
+
+        def done(n):
+            self.main.statusBar().showMessage(f"已加入 {n} 個轉檔工作（全部進來了，3 秒後開始轉）", 8000)
+            QTimer.singleShot(300, self.fill)
+        self.main.queue_many(ids, self.preset.currentData(), done, "快速轉檔")
 
     # ---------------------------------------------------------------- output
     def _fill_out(self):
