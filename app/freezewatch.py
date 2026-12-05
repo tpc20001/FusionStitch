@@ -78,6 +78,7 @@ def start():
         t.start()
         st["timer"], st["tick"] = t, TICK
     st["beat"] = time.time()
+    gc_watch()
     threading.Thread(target=_watch, args=(st, g), daemon=True, name="freezewatch").start()
 
 
@@ -136,6 +137,34 @@ def _others(main_id) -> list:
     return out
 
 
+# 🗑 Python 自己整理記憶體（gc）停多久：畫面執行緒上一次停超過 50 ms 就記（累計，跟慢的地方一起寫）
+_GC = {"t0": 0.0, "n": 0, "sum": 0.0, "max": 0.0}
+
+
+def _gc_cb(phase, info):
+    try:
+        if threading.current_thread() is not threading.main_thread() or info.get("generation") != 2:
+            return
+        if phase == "start":
+            _GC["t0"] = time.perf_counter()
+        elif _GC["t0"]:
+            d = time.perf_counter() - _GC["t0"]
+            _GC["t0"] = 0.0
+            if d >= 0.05:
+                _GC["n"] += 1
+                _GC["sum"] += d
+                _GC["max"] = max(_GC["max"], d)
+    except Exception:
+        pass
+
+
+def gc_watch():
+    import gc
+    for cb in [c for c in gc.callbacks if getattr(c, "__name__", "") == "_gc_cb"]:   # 熱更新：拿掉舊版的
+        gc.callbacks.remove(cb)
+    gc.callbacks.append(_gc_cb)
+
+
 def hot_spots(n: int = 6) -> list:
     return sorted(_HOT.items(), key=lambda x: -x[1])[:n]
 
@@ -156,15 +185,18 @@ def _watch(st, g):
                     _HOT2[w2] = _HOT2.get(w2, 0.0) + 0.25
             except Exception:
                 pass
-        if time.time() - last_rep > 300 and _HOT:
+        if time.time() - last_rep > 300 and (_HOT or _GC["n"]):
             last_rep = time.time()
             try:
+                gct = (f"\n  🗑 整理記憶體（gc）停了 {_GC['n']} 次、共 {_GC['sum']:.2f} 秒、最久 {_GC['max'] * 1000:.0f} ms"
+                       if _GC["n"] else "")
                 core.log("🖱 這 5 分鐘畫面慢的地方（累計秒數）：\n" + "\n".join(f"  {v:.1f} 秒  {w}" for w, v in hot_spots())
                          + "\n  同時別的執行緒在：\n" + "\n".join(f"  {v:.1f} 秒  {w}" for w, v in
-                                                          sorted(_HOT2.items(), key=lambda x: -x[1])[:8]),
+                                                          sorted(_HOT2.items(), key=lambda x: -x[1])[:8]) + gct,
                          "freeze_log.txt")
             except Exception:
                 pass
+            _GC.update(n=0, sum=0.0, max=0.0)
             _HOT.clear()
             _HOT2.clear()
         k += 1

@@ -56,6 +56,11 @@ def _cpu() -> float:
         for pid in list(kids):
             if pid not in alive:
                 kids.pop(pid, None)
+        try:                                # 💾 自己＋子程式用了多少記憶體（給別的程式看）
+            rss = me.memory_info().rss + sum(p.memory_info().rss for p in list(kids.values()))
+            _g["ram_mb"] = int(rss / 2 ** 20)
+        except Exception:
+            pass
         return round(tot / max(1, psutil.cpu_count() or 1), 1)
     except Exception:
         return 0.0
@@ -116,7 +121,7 @@ def state() -> dict:
         ui_lag = None
     return {"ui_lag_ms": ui_lag, "on": core.cfg("hs_on") is not False, "want": want, "prog": prog, "prog_t": _g.get("prog_t", now) if (run or wait) else now,
             "prio": int(core.cfg("hs_prio") if core.cfg("hs_prio") is not None else 5), "what": what,
-            "use": {"cpu": _cpu(), "gpu": 0, "nvenc": len(enc), "disks": hdd, "hdd": hdd,
+            "use": {"cpu": _cpu(), "gpu": 0, "nvenc": len(enc), "disks": hdd, "hdd": hdd, "ram_mb": _g.get("ram_mb"),
                     "busy": 100 if enc else (30 if run else 0)}, "max": {"nvenc": 8}}
 
 
