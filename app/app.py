@@ -3810,12 +3810,25 @@ class UpdatePage(DropPage):
                                "更新期間轉檔不會中斷，完成後畫面會自動重整為新版本。\n\n確定開始更新？",
                                QMessageBox.Ok | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Ok:
             return
-        try:
-            backup = updater.backup_current(f"before_V{pkg['version']}")
-            updater.write_files(pkg["files"], backup)
-        except Exception as e:
-            QMessageBox.warning(self, "更新失敗", f"寫入檔案失敗，已還原：{e}")
-            return
+        self.apply_btn.setEnabled(False)
+        self.main.toast("安裝更新中…（轉檔不中斷）", 8000)
+
+        def work():                                  # 🖱 備份、寫檔在背景（防毒在掃時可能好幾秒）
+            try:
+                backup = updater.backup_current(f"before_V{pkg['version']}")
+                updater.write_files(pkg["files"], backup)
+            except Exception as e:
+                err = str(e)
+
+                def fail():
+                    self.apply_btn.setEnabled(True)
+                    QMessageBox.warning(self, "更新失敗", f"寫入檔案失敗，已還原：{err}")
+                self.main.bus.uiCall.emit(fail)
+                return
+            self.main.bus.uiCall.emit(lambda: self._apply_done(pkg, backup))
+        threading.Thread(target=work, daemon=True, name="install-update").start()
+
+    def _apply_done(self, pkg, backup):
         notes = "\n".join("  • " + n for n in pkg["notes"])
         try:
             log = json.loads(pkg["files"]["CHANGELOG.json"].decode("utf-8-sig"))
