@@ -259,7 +259,7 @@ def _job_bytes(j, stats: dict) -> float:
         import jobs
         pre = jobs.all_presets().get(j.opts.get("preset") or "youtube") or jobs.PRESETS["youtube"]
         import media
-        tl = media.timeline(j.clip["front"])
+        tl = media.timeline_nowait(j.clip["front"])     # 🖱 畫面執行緒：沒讀過就背景讀，這次先用粗估
         wd = int(pre.get("width") or min(5376, pre.get("max_width") or 5376))
         return jobs.estimate_bytes(pre, wd, wd // 2, tl.fps, tl.duration) / float(j.opts.get("speed") or 1.0)
     except Exception:

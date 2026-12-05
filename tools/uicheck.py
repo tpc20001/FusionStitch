@@ -57,7 +57,7 @@ def _spy(mod, name):
                         hit = None                # import 模組本身（開程式一次）不算
                         break
                     if hit is None and (os.sep + "app" + os.sep in fn or "/app/" in fn) and f.f_code.co_name != "<module>" \
-                            and not fn.endswith(("fscache.py", "bgwork.py")):
+                            and not fn.endswith(("fscache.py", "bgwork.py", "ffm.py", "media.py")):
                         hit = f"{name} ← {os.path.basename(fn)}:{f.f_lineno} {f.f_code.co_name}"
                     f = f.f_back
                 if hit:

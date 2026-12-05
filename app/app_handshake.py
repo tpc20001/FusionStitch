@@ -128,8 +128,21 @@ def foreground_pid():
 
 
 # ---------------------------------------------------------------- ⚖ 共用設定（拉桿）
+_POLC = {'t': 0.0, 'v': None}
+
+
 def policy():
-    """AppHandshake\\policy.json：{'share': {app: %}, 'reserve': %, 'idle_min': 分, 'reserve_on': bool, 't', 'by'}."""
+    """AppHandshake\\policy.json：{'share': {app: %}, 'reserve': %, 'idle_min': 分, 'reserve_on': bool, 't', 'by'}.
+    （2 秒內重用：畫面每秒會問好幾次，不要每次都去讀檔）"""
+    now = time.time()
+    if _POLC['v'] is not None and now - _POLC['t'] < 2.0:
+        return json.loads(json.dumps(_POLC['v']))
+    v = _policy_now()
+    _POLC.update(t=now, v=v)
+    return json.loads(json.dumps(v))
+
+
+def _policy_now():
     P = dict(POLICY_DEFAULT); P['share'] = {}
     try:
         d = json.loads((folder() / 'policy.json').read_text(encoding='utf-8'))
@@ -162,6 +175,7 @@ def policy():
 def set_policy(by='', **kw):
     """改共用設定（大家都會照新的做）。members=['FusionStitch','SortCut'] ＝ 只有這兩個參與；members=None ＝ 大家都算。例：set_policy('FusionStitch', share={'FusionStitch': 40, 'SortCut': 60})、
     set_policy(by, reserve=40)、set_policy(by, reserve_on=False)。回傳新的設定."""
+    _POLC['v'] = None
     P = policy()
     for k in _PKEYS:
         if k in kw and (kw[k] is not None or k == 'members'):
@@ -171,6 +185,7 @@ def set_policy(by='', **kw):
     p = folder() / 'policy.json'; tmp = p.with_suffix('.tmp')
     try: tmp.write_text(json.dumps(P, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, p)
     except Exception: pass
+    _POLC['v'] = None
     return policy()
 
 

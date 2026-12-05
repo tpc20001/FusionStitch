@@ -52,9 +52,20 @@ def timeline_nowait(files: list[str]) -> "Timeline":
         return c[1]
     import bgwork
     if bgwork.on_ui():
-        bgwork.later(("tl", k), timeline, list(files))
+        if _t.time() - _TLF.get(k, 0) < 120:
+            raise LookupError("讀不到（2 分鐘後再試）")    # 壞檔／不在的：不要每 3 秒叫背景再跑一次 ffprobe
+
+        def _bg(fs=list(files), k=k):
+            try:
+                timeline(fs)
+            except Exception:
+                _TLF[k] = _t.time()
+        bgwork.later(("tl", k), _bg)
         raise LookupError("背景讀取中")
     return timeline(files)
+
+
+_TLF: dict = {}
 
 
 @dataclass
