@@ -132,7 +132,7 @@ def _loop(st, gen):
                 cs = cpu_split()
                 if cs:
                     core.log("🧮 CPU 分給誰（整台電腦的 %，最近 60 秒）：" + cs + _gpu_note(), "job_log.txt")
-        time.sleep(0.1)
+        time.sleep(0.25)                   # （每 0.25 秒抽一次就夠準；以前 0.1 秒，每次都要走過幾十條執行緒，佔 Python）
 
 
 def summary() -> dict:
