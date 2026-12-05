@@ -34,6 +34,29 @@ def pump(sec):
         time.sleep(0.02)
 
 
+# 🖱 畫面執行緒碰了哪些硬碟／子程式（只列出來，不擋發布）：主程式不准卡，這些都應該在背景
+import collections  # noqa: E402
+import subprocess as _sp  # noqa: E402
+import threading as _th  # noqa: E402
+_MAINIO = collections.Counter()
+
+
+def _spy(mod, name):
+    orig = getattr(mod, name)
+
+    def w(*a, **k):
+        if _th.current_thread() is _th.main_thread():
+            st = traceback.extract_stack()[:-1]
+            own = [x for x in st if os.sep + "app" + os.sep in x.filename or "/app/" in x.filename]
+            if own:
+                x = own[-1]
+                _MAINIO[f"{name} ← {os.path.basename(x.filename)}:{x.lineno} {x.name}"] += 1
+        return orig(*a, **k)
+    setattr(mod, name, w)
+
+
+for _m, _n in ((os, "stat"), (os, "listdir"), (os, "scandir"), (_sp, "Popen"), (_sp, "run")):
+    _spy(_m, _n)
 try:
     import app as A
     win = A.MainWindow()
@@ -68,6 +91,9 @@ for name, fn in (("settings", webpc.settings), ("perf_data", webpc.perf_data), (
         errors.append(f"webpc.{name}:\n{res['e']}")
     else:
         print("api ok", name, "（逾時）" if th.is_alive() else "", flush=True)
+print("MAINIO 畫面執行緒碰硬碟／子程式最多的地方：", flush=True)
+for k_, v_ in _MAINIO.most_common(25):
+    print(f"MAINIO {v_:5d}  {k_}", flush=True)
 if errors:
     print("UICHECK FAILED:\n" + "\n".join(errors), flush=True)
     os._exit(1)
