@@ -61,12 +61,26 @@ def _spy(mod, name):
                     f = f.f_back
                 if hit:
                     _MAINIO[hit] += 1
+                    time.sleep(0.03)              # 假裝是網路磁碟：每問一次 30 ms（主程式在這裡等，就會頓）
             finally:
                 _IN[0] = False
         return orig(*a, **k)
     setattr(mod, name, w)
 
 
+# 假的素材資料夾（20 支 GoPro Fusion 檔名）和成品資料夾（30 個 mp4），讓頁面真的去讀「網路磁碟」
+_FAKE = Path(tempfile.mkdtemp(prefix="fs_fake_")) / "20261206"
+(_FAKE / "100GFRNT").mkdir(parents=True)
+(_FAKE / "100GBACK").mkdir(parents=True)
+for _i in range(20):
+    (_FAKE / "100GFRNT" / f"GPFR{1000 + _i:04d}.MP4").write_bytes(b"\0" * 64)
+    (_FAKE / "100GBACK" / f"GPBK{1000 + _i:04d}.MP4").write_bytes(b"\0" * 64)
+(_FAKE / "stitched").mkdir()
+for _i in range(30):
+    (_FAKE / "stitched" / f"20261206_1200{_i:02d}_GP{1000 + _i:04d}_youtube.mp4").write_bytes(b"\0" * 2048)
+import core as _core0  # noqa: E402
+_core0.set_cfg("last_folder", str(_FAKE))
+_SLOW = [False]
 for _m, _n in ((os, "stat"), (os, "listdir"), (os, "scandir"), (_sp, "Popen"), (_sp, "run")):
     _spy(_m, _n)
 try:
@@ -76,10 +90,11 @@ try:
     win.resize(1400, 900)
     win.show()
     pump(2)
+    import freezewatch as _fw0
     for page in list(getattr(win, "nav_items", {}).keys()):
         win.go(page)
         pump(0.8)
-        print("page ok", page, flush=True)
+        print("page ok", page, f"（主程式最慢 {_fw0.ui_lag(1.0):.0f} ms）", flush=True)
 except Exception:
     errors.append(traceback.format_exc())
 # 手機網頁的資料（在背景執行緒問，跟手機一樣）
