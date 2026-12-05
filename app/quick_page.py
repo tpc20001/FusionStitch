@@ -286,18 +286,32 @@ class QuickPage(QWidget):
         self.path.setText(path)
         self.b_up.setEnabled(bool(os.path.dirname(path.rstrip("\\/"))) and os.path.dirname(path.rstrip("\\/")) != path)
         self.dirs.clear()
-        try:
-            subs = sorted((e.path for e in os.scandir(path) if e.is_dir() and not e.name.startswith(("$", "."))
-                           and e.name.lower() != "stitched"), key=str.lower)
-        except OSError:
-            subs = []
+        ph_ = QListWidgetItem("讀取中…"); ph_.setFlags(Qt.NoItemFlags); self.dirs.addItem(ph_)
+        tok = self._browse_tok = object()
+
+        def bg():                                         # 🖱 網路磁碟睡著時列資料夾要等很久：在背景列，主程式不等
+            try:
+                subs = sorted((e.path for e in os.scandir(path) if e.is_dir() and not e.name.startswith(("$", "."))
+                               and e.name.lower() != "stitched"), key=str.lower)
+            except OSError:
+                subs = []
+            try:
+                self.main.bus.uiCall.emit(lambda: self._browse_done(tok, subs))
+            except Exception:
+                pass
+        threading.Thread(target=bg, daemon=True, name="browse").start()
+        self._fill_recent()
+
+    def _browse_done(self, tok, subs):
+        if tok is not getattr(self, "_browse_tok", None):
+            return                                        # 已經換到別的資料夾了
+        self.dirs.clear()
         self.dirs.blockSignals(True)
         for s in subs:
             it = QListWidgetItem("📁  " + os.path.basename(s)); it.setData(Qt.UserRole, s)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(Qt.Unchecked); self.dirs.addItem(it)
         self.dirs.blockSignals(False)
         self._multi_count()
-        self._fill_recent()
 
     # ---------------------------------------------------------------- 📂 複選資料夾
     def _multi_sel(self) -> list[str]:

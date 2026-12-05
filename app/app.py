@@ -4183,6 +4183,10 @@ class MainWindow(QMainWindow):
         st = {"i": 0, "done": False, "n": 0}
 
         def warm():
+            try:                                   # 先把成品資料夾（常在網路磁碟）叫醒：之後在主程式查「成品在不在」才不會等它醒
+                os.path.isdir(str(output_folder(folder0)))
+            except Exception:
+                pass
             for k, c in enumerate(cs):
                 st["i"] = k
                 try:
