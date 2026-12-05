@@ -3944,11 +3944,19 @@ class LogPage(QWidget):
         self.show_file()
 
     def _logsum(self):
-        try:
-            import logsum
-            t = logsum.make(120)
-        except Exception as e:
-            t = f"做不出來：{e}"
+        """📋 速度摘要：要讀好幾 MB 的 LOG → 背景做，做好再複製（🖱 主程式不等）."""
+        self.txt.setPlainText("整理速度摘要中…")
+
+        def work():
+            try:
+                import logsum
+                t = logsum.make(120)
+            except Exception as e:
+                t = f"做不出來：{e}"
+            self.main.bus.uiCall.emit(lambda: self._logsum_done(t))
+        threading.Thread(target=work, daemon=True, name="logsum").start()
+
+    def _logsum_done(self, t):
         QApplication.clipboard().setText(t)
         self.txt.setPlainText(t)
         QMessageBox.information(self, "速度摘要", "已複製到剪貼簿，貼到對話就好。\n（下面也顯示出來了）")
@@ -4949,10 +4957,22 @@ def main(launcher_info: dict | None = None):
             set_cfg("last_folder", folder)          # the window scans it on start
             cli_auto = {"only": only}
             core.log(f"command line auto processing: {folder} only={only}")
+    _t_win = time.time()
     win = MainWindow()
     app._fs_window = win
     win._cli_auto = cli_auto
     win.show()
+    _t_shown = time.time()
+
+    def _startup_report():                  # 🖱 開程式花多久（LOG 裡看得到：開程式卡不卡、卡在哪一段）
+        try:
+            import psutil
+            t0 = psutil.Process().create_time()
+        except Exception:
+            t0 = _t_win
+        core.log(f"⏱ 開程式：到建主視窗 {_t_win - t0:.1f} 秒、建主視窗 {_t_shown - _t_win:.1f} 秒、"
+                 f"到畫面可以操作 {time.time() - t0:.1f} 秒")
+    QTimer.singleShot(0, _startup_report)
     _announce_new_version(win)
     try:
         import cloudupd                     # ☁ 雲端更新: background checks, report a good start after an EXE swap

@@ -90,6 +90,12 @@ def make(minutes: float = 120) -> str:
             out += ["  " + x[:600].replace("\n", "\n  ") for x in (stuck[-2:] + hot[-1:])]
     except Exception:
         pass
+    try:                                                  # ⏱ 最近一次開程式花多久（app_log.txt）
+        su = [s for _t, s in _lines(max(minutes, 24 * 60), "app_log.txt") if s.startswith("⏱ 開程式")]
+        if su:
+            out.append("\n" + su[-1])
+    except Exception:
+        pass
     fails = [s for _t, s in L if "FAILED" in s or "失敗" in s[:40]]
     if fails:
         out.append(f"\n✖ 失敗 {len(fails)} 次，最近 3 個")
