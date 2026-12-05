@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.83.4"
+APP_VERSION = "2.83.5"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -37,6 +37,7 @@ SETTINGS_FILE = PACKAGE_DIR / "settings.json"
 QUEUE_FILE = PACKAGE_DIR / "queue.json"
 
 DEFAULTS = {
+    "ui_guard": True, "ui_first": True, "gpu_low": True,      # 🖱 主程式優先（2026-12-06）
     "last_folder": "",
     "out_folder_mode": "beside",          # beside = <素材資料夾>\stitched ; custom = out_folder
     "out_folder": "",

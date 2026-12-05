@@ -832,6 +832,14 @@ def _schema():
             {"key": "after_queue", "label": "全部轉完後", "type": "select",
              "options": [["none", "不做任何事"], ["sleep", "睡眠"], ["shutdown", "關機（60 秒後）"]]},
         ]},
+        {"group": "🖱 主程式優先", "items": [
+            {"key": "ui_guard", "label": "主程式畫面一慢（超過 0.25 秒）轉檔就先讓路", "type": "bool",
+             "hint": "建議開：主程式不會卡到按不動。關掉＝轉檔永遠全速"},
+            {"key": "ui_first", "label": "轉檔排在你在用的程式後面（CPU、硬碟、記憶體優先權調低）", "type": "bool",
+             "hint": "沒人搶的時候速度一樣；改了下一支轉檔開始生效"},
+            {"key": "gpu_low", "label": "顯示卡也排在你在用的程式後面", "type": "bool",
+             "hint": "看影片、用別的程式時桌面不卡；改了要重開程式"},
+        ]},
         {"group": "全自動處理", "items": [
             {"key": "auto_preset", "label": "全自動處理用的預設", "type": "select", "options": presets},
             {"key": "auto_outputs", "label": "轉出哪些格式", "type": "multi",

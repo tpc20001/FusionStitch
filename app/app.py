@@ -3268,6 +3268,17 @@ class SettingsPage(QWidget):
         l.addWidget(g)
         QTimer.singleShot(0, self._web_refresh)
 
+        g = QGroupBox("🖱 主程式優先（主程式不准卡；你在用電腦時轉檔讓你先）")
+        f = QFormLayout(g)
+        for key_, txt_ in (("ui_guard", "主程式畫面一慢（超過 0.25 秒）轉檔就先讓路，畫面順了再慢慢放回"),
+                           ("ui_first", "轉檔排在你在用的程式後面（CPU、硬碟、記憶體優先權調低；沒人搶時速度一樣）"),
+                           ("gpu_low", "顯示卡也排在你在用的程式後面（看影片、用別的程式時桌面不卡；改了要重開程式）")):
+            cb_ = QCheckBox(txt_)
+            cb_.setChecked(cfg(key_) is not False)
+            cb_.toggled.connect(lambda v, k=key_: set_cfg(k, bool(v)))
+            f.addRow("", cb_)
+        l.addWidget(g)
+
         g = QGroupBox("☁ LOG 自動上傳到我的 GitHub 私人倉庫（給 Claude 直接看，不用每次手動匯出）")
         f = QFormLayout(g)
         self.cl_on = QCheckBox("轉檔時每 30 分鐘自動上傳（沒轉檔 3 小時一次）")
