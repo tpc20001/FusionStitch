@@ -521,10 +521,10 @@ class LibraryPage(QWidget):
                             c["_ti"] = im.scaled(96, 54, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
                     except Exception:
                         pass
-            with ThreadPoolExecutor(8) as ex:
+            with ThreadPoolExecutor(8, thread_name_prefix="scanthumb", initializer=core.low_thread_priority) as ex:
                 list(ex.map(thumb, found))
             bus.scanDone.emit(found)
-            with ThreadPoolExecutor(4) as ex:      # ffprobe is I/O bound: probe 4 clips at a time
+            with ThreadPoolExecutor(4, thread_name_prefix="scanprobe", initializer=core.low_thread_priority) as ex:   # ffprobe is I/O bound
                 for c, meta in zip(found, ex.map(clip_meta, found)):
                     bus.clipInfo.emit(c["id"], meta)
         threading.Thread(target=work, daemon=True).start()

@@ -82,7 +82,7 @@ class OutputsPage(QWidget):
         self.bus = _Bus()
         self.bus.ready.connect(self._ready)
         self.info: dict[str, dict] = {}
-        self.pool = ThreadPoolExecutor(2)
+        self.pool = ThreadPoolExecutor(2, thread_name_prefix="outinfo", initializer=core.low_thread_priority)   # 🖱 低優先
         l = QVBoxLayout(self)
         l.setContentsMargins(12, 10, 12, 10)
         top = QHBoxLayout()
