@@ -112,9 +112,23 @@ def path_for(clip: dict) -> Path | None:
     return _dir() / f"{tag}.jpg"
 
 
+_RD: dict = {}            # 縮圖檔在不在：在了就一直在（記住）；不在的 2 秒內不再問
+
+
 def ready(clip: dict) -> Path | None:
     p = path_for(clip)
-    return p if p and p.exists() else None
+    if not p:
+        return None
+    k = str(p)
+    hit = _RD.get(k)
+    now = time.time()
+    if hit is not None and (hit[1] or now - hit[0] < 2):
+        return p if hit[1] else None
+    ok = p.exists()
+    _RD[k] = (now, ok)
+    if len(_RD) > 5000:
+        _RD.clear()
+    return p if ok else None
 
 
 def problem(clip: dict) -> str:

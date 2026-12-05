@@ -642,7 +642,11 @@ class LibraryPage(QWidget):
 
     def _check(self, path):
         """True/False once verified (ffprobe in the background); None = not checked yet (counts as OK)."""
+        import bgwork
         import fscache
+        if path not in fscache._C and bgwork.on_ui():     # 🖱 還沒問過：背景問，這次先當還沒檢查
+            bgwork.later(("st", path), fscache._now, path)
+            return None
         st = fscache.stat(path)
         if st is None:
             return None
