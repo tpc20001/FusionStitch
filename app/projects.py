@@ -33,10 +33,57 @@ def _load() -> dict:
     return _data
 
 
+_PEND = {"t": None}
+
+
 def _save():
-    tmp = FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(_load(), ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, FILE)
+    """🖱 畫面執行緒（剪輯時拉滑桿每 0.8 秒存一次）：0.5 秒後交給背景寫，主程式不等硬碟；關閉、熱更新前 flush()."""
+    if threading.current_thread() is threading.main_thread():
+        with _PL:
+            if _PEND["t"] is None:
+                t = threading.Timer(0.5, flush)
+                t.daemon = True
+                t.name = "projects-save"
+                _PEND["t"] = t
+                t.start()
+                if not _PEND.get("atexit"):
+                    import atexit
+                    atexit.register(flush)
+                    _PEND["atexit"] = True
+        return
+    _save_now()
+
+
+_PL = threading.Lock()
+
+
+def flush():
+    with _PL:
+        t, _PEND["t"] = _PEND["t"], None
+    if t is not None:
+        t.cancel()
+        with _lock:
+            _save_now()
+
+
+def _save_now():
+    with _lock:
+        txt = json.dumps(_load(), ensure_ascii=False)
+    tmp = FILE.with_suffix(f".{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(txt, encoding="utf-8")
+        for i in range(10):
+            try:
+                os.replace(tmp, FILE)
+                return
+            except PermissionError:          # Windows：防毒／備份正在讀
+                time.sleep(0.05 * (i + 1))
+    except OSError:
+        pass
+    try:
+        tmp.unlink()
+    except OSError:
+        pass
 
 
 def key(folder: str, clip_id: str) -> str:

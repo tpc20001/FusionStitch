@@ -4720,11 +4720,16 @@ class MainWindow(QMainWindow):
         state = self.export_state()
         state["announce"] = announce
         set_cfg("window_geometry", bytes(self.saveGeometry().toHex()).decode())
-        for fn_ in ("settings_flush", "log_flush"):      # 排著沒寫的設定／LOG 先寫掉，新程式才讀得到
+        for fn_ in ("settings_flush", "log_flush"):      # 排著沒寫的設定／LOG／剪輯參數先寫掉，新程式才讀得到
             try:
                 getattr(core, fn_, lambda: None)()
             except Exception:
                 pass
+        try:
+            import projects as _pj
+            getattr(_pj, "flush", lambda: None)()
+        except Exception:
+            pass
         app_dir = str(core.APP_DIR).lower()
         saved = {}
         for name, mod in list(sys.modules.items()):
