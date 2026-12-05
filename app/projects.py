@@ -114,20 +114,28 @@ def clear(folder: str, clip_id: str):
 
 
 # ---- user colour presets ("我的濾鏡")
+_UP: dict = {}
+
+
 def user_presets() -> dict:
-    try:
-        return json.loads(PRESET_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    """（讀一次就記住；存、刪的時候一起更新 —— 剪輯畫面每次換濾鏡不用再讀檔）"""
+    if "v" not in _UP:
+        try:
+            _UP["v"] = json.loads(PRESET_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _UP["v"] = {}
+    return json.loads(json.dumps(_UP["v"]))
 
 
 def save_user_preset(name: str, grade: dict):
     p = user_presets()
     p[name] = grade
+    _UP["v"] = p
     PRESET_FILE.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def delete_user_preset(name: str):
     p = user_presets()
     p.pop(name, None)
+    _UP["v"] = p
     PRESET_FILE.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -144,6 +144,18 @@ def policy():
     now = time.time()
     if _POLC['v'] is not None and now - _POLC['t'] < 2.0:
         return json.loads(json.dumps(_POLC['v']))
+    if _POLC['v'] is not None and threading.current_thread() is threading.main_thread():
+        # 畫面執行緒（第 6 版）：先用上一份，背景去重讀 —— 共用資料夾被防毒鎖住、硬碟睡著時畫面不等
+        if not _POLC.get('bg'):
+            _POLC['bg'] = True
+
+            def _bg():
+                try:
+                    _POLC.update(t=time.time(), v=_policy_now())
+                finally:
+                    _POLC['bg'] = False
+            threading.Thread(target=_bg, daemon=True, name='handshake-policy').start()
+        return json.loads(json.dumps(_POLC['v']))
     v = _policy_now()
     _POLC.update(t=now, v=v)
     return json.loads(json.dumps(v))
@@ -192,8 +204,10 @@ def set_policy(by='', **kw):
     p = folder() / 'policy.json'; tmp = p.with_suffix('.tmp')
     try: tmp.write_text(json.dumps(P, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, p)
     except Exception: pass
-    _POLC['v'] = None
-    return policy()
+    _POLC.update(t=0.0, v=None)
+    v = _policy_now()                    # 剛寫的馬上生效（自己讀回來，跟別人讀到的一樣）
+    _POLC.update(t=time.time(), v=v)
+    return json.loads(json.dumps(v))
 
 
 def share_of(app, peers, P=None):
