@@ -501,7 +501,6 @@ class QuickPage(QWidget):
 
     def _pairs(self, request=False):
         import framepair
-        from PySide6.QtGui import QIcon, QPixmap
         missing = 0
         for cid, r in self._rows.items():
             it = self.table.item(r, 1)
@@ -512,11 +511,8 @@ class QuickPage(QWidget):
                 continue
             p = framepair.ready(c)
             if p:
-                pm = QPixmap(str(p))
-                if not pm.isNull():
-                    it.setIcon(QIcon(pm))
-                    it.setData(Qt.UserRole + 5, str(p))
-                    continue
+                self._pair_load(cid, str(p))         # 🖱 解 JPG 交給背景（以前一秒解十幾張 → 主程式頓一下）
+                continue
             if framepair.failed(c):
                 continue
             missing += 1
@@ -526,6 +522,42 @@ class QuickPage(QWidget):
             self._pair_timer.start()
         elif not missing:
             self._pair_timer.stop()
+
+    def _pair_load(self, cid, p):
+        if not hasattr(self, "_pair_pend"):
+            self._pair_pend = set()
+        pend = self._pair_pend
+        if p in pend:
+            return
+        pend.add(p)
+        if not hasattr(self, "_pair_pool"):
+            from concurrent.futures import ThreadPoolExecutor
+            self._pair_pool = ThreadPoolExecutor(2, thread_name_prefix="pairimg")
+
+        def work():
+            img = None
+            try:
+                import core
+                core.low_thread_priority()
+                from PySide6.QtGui import QImage
+                from PySide6.QtCore import QSize as _QS
+                im = QImage(p)
+                if not im.isNull():
+                    img = im.scaled(_QS(150, 75), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            except Exception:
+                img = None
+            self.main.bus.uiCall.emit(lambda: self._pair_set(cid, p, img))
+        self._pair_pool.submit(work)
+
+    def _pair_set(self, cid, p, img):
+        from PySide6.QtGui import QIcon, QPixmap
+        self._pair_pend.discard(p)
+        r = self._rows.get(cid)
+        it = self.table.item(r, 1) if r is not None else None
+        if it is None or img is None or it.data(Qt.UserRole + 5):
+            return
+        it.setIcon(QIcon(QPixmap.fromImage(img)))
+        it.setData(Qt.UserRole + 5, p)
 
     def _big(self, r, col):
         it = self.table.item(r, 1)

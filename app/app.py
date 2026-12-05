@@ -2252,7 +2252,12 @@ class EditorPage(QWidget):
         self.clip_combo.setCurrentIndex(max(0, self.clip_combo.findData(clip["id"])))
         try:
             if clip["kind"] == "photo":
-                fimg, bimg = imread(clip["front"][0]), imread(clip["back"][0])
+                pre = getattr(self, "_photo_pre", None)
+                self._photo_pre = None
+                if pre and pre[0] == clip["id"]:
+                    fimg, bimg = pre[1], pre[2]              # 背景已經讀好了
+                else:
+                    fimg, bimg = imread(clip["front"][0]), imread(clip["back"][0])
                 self.src_h, self.src_w = fimg.shape[:2]
                 self.fps = 30.0
                 self.view.full_range = True
@@ -4203,20 +4208,29 @@ class MainWindow(QMainWindow):
             return
         self.go(PAGE_EDITOR)
         k = tuple(c.get("front") or [])
-        if c.get("kind") == "video" and k and k not in getattr(media, "_TLC", {}):
-            # 🖱 還沒讀過這支的資訊（網路磁碟可能要等）：背景先讀好，讀好再打開，主程式不等
-            self.statusBar().showMessage(f"讀取 {c['name']} 的影片資訊…", 8000)
-            tok = self._open_tok = object()
+        # 🖱 開剪輯畫面要讀的東西（影片資訊、照片原檔、接縫分析檔）都先在背景讀好，讀好再打開：主程式不等硬碟
+        self.statusBar().showMessage(f"讀取 {c['name']}…", 8000)
+        tok = self._open_tok = object()
+        folder = self.folder
 
-            def bg():
-                try:
+        def bg():
+            try:
+                if c.get("kind") == "video" and k:
                     media.timeline(list(k))
-                except Exception:
-                    pass
-                self.bus.uiCall.emit(lambda: self.editor.load(c) if tok is getattr(self, "_open_tok", None) else None)
-            threading.Thread(target=bg, daemon=True, name="open-clip").start()
-            return
-        self.editor.load(c)
+                    if c.get("back"):
+                        media.timeline(list(c["back"]))      # 預覽也要讀後鏡頭的（以前只先讀前鏡頭）
+                elif c.get("kind") == "photo":
+                    from imageio_util import imread
+                    self.editor._photo_pre = (c["id"], imread(c["front"][0]), imread(c["back"][0]))
+                import projects
+                import seamflow
+                sf = (projects.get(folder, c["id"]) or {}).get("seamflow_file")
+                if sf:
+                    seamflow.load(sf)
+            except Exception:
+                pass
+            self.bus.uiCall.emit(lambda: self.editor.load(c) if tok is getattr(self, "_open_tok", None) else None)
+        threading.Thread(target=bg, daemon=True, name="open-clip").start()
 
     def requeue_output(self, path: str) -> bool:
         """↻ 重新轉檔 from a finished file: same clip, same preset (taken from the file name)."""
@@ -4706,6 +4720,11 @@ class MainWindow(QMainWindow):
         state = self.export_state()
         state["announce"] = announce
         set_cfg("window_geometry", bytes(self.saveGeometry().toHex()).decode())
+        for fn_ in ("settings_flush", "log_flush"):      # 排著沒寫的設定／LOG 先寫掉，新程式才讀得到
+            try:
+                getattr(core, fn_, lambda: None)()
+            except Exception:
+                pass
         app_dir = str(core.APP_DIR).lower()
         saved = {}
         for name, mod in list(sys.modules.items()):

@@ -82,7 +82,9 @@ for _i in range(30):
 import core as _core0  # noqa: E402
 _core0.set_cfg("last_folder", str(_FAKE))
 _SLOW = [False]
-for _m, _n in ((os, "stat"), (os, "listdir"), (os, "scandir"), (_sp, "Popen"), (_sp, "run")):
+import builtins as _bi  # noqa: E402
+import io as _io  # noqa: E402
+for _m, _n in ((os, "stat"), (os, "listdir"), (os, "scandir"), (_sp, "Popen"), (_sp, "run"), (_bi, "open"), (_io, "open")):
     _spy(_m, _n)
 try:
     import app as A

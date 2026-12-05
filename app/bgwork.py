@@ -24,13 +24,22 @@ def later(key, fn, *args):
         if key in _PEND:
             return
         _PEND.add(key)
-        if _T["th"] is None or not _T["th"].is_alive():
-            _T["th"] = threading.Thread(target=_run, daemon=True, name="bgwork")
-            _T["th"].start()
+        # 兩條：一個慢的（網路磁碟睡著要等十幾秒）不會讓其他的小事全部排在它後面
+        ths = [t for t in (_T["th"] or []) if t.is_alive()]
+        while len(ths) < 2:
+            t = threading.Thread(target=_run, daemon=True, name=f"bgwork{len(ths) + 1}")
+            t.start()
+            ths.append(t)
+        _T["th"] = ths
     _Q.put((key, fn, args))
 
 
 def _run():
+    try:
+        import core
+        core.low_thread_priority()
+    except Exception:
+        pass
     while True:
         key, fn, args = _Q.get()
         try:

@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.86.6"
+APP_VERSION = "2.86.7"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -123,8 +123,41 @@ def set_cfg(key, value, save=True):
 _SAVE_SET = threading.Lock()
 
 
+_SETPEND = {"t": None}
+
+
 def save_settings():
-    """先在鎖裡拍一份，寫檔在鎖外面：別的執行緒（含畫面）讀設定不用等硬碟."""
+    """先在鎖裡拍一份，寫檔在鎖外面：別的執行緒（含畫面）讀設定不用等硬碟.
+    🖱 畫面執行緒叫的：0.3 秒後交給背景寫（連續改好幾個設定只寫一次；防毒鎖住檔案重試時主程式不等）."""
+    if threading.current_thread() is threading.main_thread():
+        with _SETPEND_L:
+            if _SETPEND["t"] is None:
+                t = threading.Timer(0.3, settings_flush)
+                t.daemon = True
+                t.name = "settings-save"
+                _SETPEND["t"] = t
+                t.start()
+                if not _SETPEND.get("atexit"):
+                    import atexit
+                    atexit.register(settings_flush)
+                    _SETPEND["atexit"] = True
+        return
+    _save_settings_now()
+
+
+_SETPEND_L = threading.Lock()
+
+
+def settings_flush():
+    """有排著沒寫的設定就馬上寫（背景計時到、結束、重開前）."""
+    with _SETPEND_L:
+        t, _SETPEND["t"] = _SETPEND["t"], None
+    if t is not None:
+        t.cancel()
+        _save_settings_now()
+
+
+def _save_settings_now():
     with _lock:
         txt = json.dumps(settings(), ensure_ascii=False, indent=1)
     with _SAVE_SET:
