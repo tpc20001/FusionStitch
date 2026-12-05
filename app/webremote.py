@@ -207,6 +207,14 @@ class Remote:
             def log_message(self, *a):
                 pass
 
+            def setup(self):
+                try:                                 # 🖱 手機請求的執行緒優先權比畫面低（CPU 滿時畫面先拿到）
+                    import core
+                    core.low_thread_priority()
+                except Exception:
+                    pass
+                super().setup()
+
             def _send(self, code, body, ctype="text/html; charset=utf-8", headers=None):
                 data = body.encode() if isinstance(body, str) else body
                 self.send_response(code)
