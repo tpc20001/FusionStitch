@@ -189,6 +189,17 @@ try:                                           # 什麼都不做、停在快速�
     print(f"IDLELAG 停在快速轉檔頁：主程式延遲 中位 {_idle[len(_idle) // 2]:.0f} ms、最慢 {_idle[-1]:.0f} ms", flush=True)
 except Exception:
     print("IDLELAG error\n" + traceback.format_exc(), flush=True)
+try:                                           # 素材庫每 3 秒的狀態更新（200 支 × 佇列 380 個工作）要多久
+    win.go(A.PAGE_LIBRARY)
+    pump(1.0)
+    _ls = []
+    for _i in range(5):
+        _t = time.perf_counter(); win.library.refresh_status(); _ls.append((time.perf_counter() - _t) * 1000)
+        pump(0.1)
+    _ls.sort()
+    print(f"LIBSTATUS 素材庫 {len(getattr(win.library, 'rows', {}))} 支更新狀態一次：中位 {_ls[2]:.0f} ms、最慢 {_ls[-1]:.0f} ms", flush=True)
+except Exception:
+    print("LIBSTATUS error\n" + traceback.format_exc(), flush=True)
 # 🖱 模擬轉檔把 Python 吃滿（純 Python 運算＋每「格」呼叫 pace），量主程式畫面延遲：讓路開／關各 6 秒（只列出來）
 try:
     import core as _core

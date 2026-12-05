@@ -4212,17 +4212,35 @@ class MainWindow(QMainWindow):
             self.toast(f"手機網頁無法開啟（連接埠 {port}）：{e}", 10000)
 
     def _web_update(self, path):
-        """Update package confirmed on the phone: install without dialogs (the phone showed the notes)."""
-        try:
-            pkg = updater.read_package(path)
-            backup = updater.backup_current(f"before_V{pkg['version']}_web")
-            updater.write_files(pkg["files"], backup)
-        except Exception as e:
-            updater.log_update(f"phone update failed: {e}")
-            self.tray_msg("手機更新失敗", str(e), QSystemTrayIcon.Warning)
+        """Update package confirmed on the phone (or ☁ cloud): install without dialogs (the phone showed the notes).
+        🖱 讀更新包、備份、寫檔在背景做（防毒在掃時可能好幾秒），寫好才回畫面執行緒熱更新."""
+        if getattr(self, "_installing", False):
             return
-        updater.log_update(f"更新 V{APP_VERSION} -> V{pkg['version']}（手機上傳）\n" + "\n".join("  • " + n for n in pkg["notes"]))
-        self.hot_reload(backup=backup, announce={"from": APP_VERSION, "to": pkg["version"], "items": pkg["notes"]}, pkg_path=path)
+        self._installing = True
+        self.toast("安裝更新中…（轉檔不中斷）", 8000)
+
+        def work():
+            try:
+                pkg = updater.read_package(path)
+                backup = updater.backup_current(f"before_V{pkg['version']}_web")
+                updater.write_files(pkg["files"], backup)
+            except Exception as e:
+                err = str(e)
+                updater.log_update(f"phone update failed: {err}")
+
+                def fail():
+                    self._installing = False
+                    self.tray_msg("手機更新失敗", err, QSystemTrayIcon.Warning)
+                self.bus.uiCall.emit(fail)
+                return
+            updater.log_update(f"更新 V{APP_VERSION} -> V{pkg['version']}（手機上傳）\n" + "\n".join("  • " + n for n in pkg["notes"]))
+
+            def done():
+                self._installing = False
+                self.hot_reload(backup=backup, announce={"from": APP_VERSION, "to": pkg["version"], "items": pkg["notes"]},
+                                pkg_path=path)
+            self.bus.uiCall.emit(done)
+        threading.Thread(target=work, daemon=True, name="install-update").start()
 
     # ---- clips & jobs
     def out_files(self, folder: Path):
