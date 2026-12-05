@@ -4511,7 +4511,13 @@ class MainWindow(QMainWindow):
         if it and it.data(Qt.UserRole + 4) != (n or None):
             it.setData(Qt.UserRole + 4, n or None)
         if run:
-            self.side_job.setText(f"▶ {run.title}  {run.progress * 100:.1f}%\n{run.fps:.1f} fps · 剩 {fmt_dur(run.eta)}")
+            try:
+                import pace as _pc
+                ui_ = (_pc._cache.get("state") or {}).get("ui") or ""
+            except Exception:
+                ui_ = ""
+            self.side_job.setText(f"▶ {run.title}  {run.progress * 100:.1f}%\n{run.fps:.1f} fps · 剩 {fmt_dur(run.eta)}"
+                                  + ("\n🖱 讓主程式先（畫面順了就放回）" if ui_ else ""))
             self.side_bar.setValue(int(run.progress * 1000))
             self.side_bar.show()
             self.tray.setToolTip(f"FusionStitch：{run.title} {run.progress * 100:.0f}%")
