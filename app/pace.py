@@ -156,8 +156,8 @@ def pace(job=None):
             import freezewatch
             st_ = getattr(freezewatch, "_LAST_ST", None)
             stall_ = now - st_.get("beat", now) if st_ is not None else 0.0
-            if stall_ > 0.3:
-                time.sleep(min(0.2, stall_ / 4))       # 等越久讓越久（最多 0.2 秒），幾條轉檔一起停，主程式一定拿得到
+            if stall_ > 0.2:                           # （V2.88.1：0.3 → 0.2 秒就讓，主程式更跟手）
+                time.sleep(min(0.2, stall_ / 3))       # 等越久讓越久（最多 0.2 秒），幾條轉檔一起停，主程式一定拿得到
         except Exception:
             pass
     lv = level()
