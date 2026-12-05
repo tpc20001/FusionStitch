@@ -64,10 +64,12 @@ jobs:
           New-Item -ItemType Directory -Force tools/ffmpeg | Out-Null
           New-Item -ItemType File -Force tools/ffmpeg/ffmpeg.exe, tools/ffmpeg/ffprobe.exe | Out-Null
           $env:FUSIONSTITCH_PACKAGE = "$env:RUNNER_TEMP\fs_pkg"
+          $env:QT_QPA_PLATFORM = "windows"; $env:QT_OPENGL = "software"   # 真的視窗＋軟體 OpenGL（比 offscreen 像使用者的電腦：預覽畫面的 OpenGL 建得起來）
           python -X faulthandler tools/uicheck.py 2>&1 | Tee-Object -FilePath uicheck.txt
           Write-Host ("UICHECK 結束碼 {0} (0x{1:X8})" -f $LASTEXITCODE, $LASTEXITCODE)
+          $env:QT_QPA_PLATFORM = "offscreen"; Remove-Item Env:QT_OPENGL
           if (-not (Select-String -Path uicheck.txt -Pattern "UICHECK OK" -SimpleMatch -Quiet)) {
-            Write-Host "UICHECK 第一次沒跑完：再跑一次（看是不是偶發）"
+            Write-Host "UICHECK 第一次沒跑完：改用 offscreen 再跑一次"
             Copy-Item uicheck.txt uicheck_1.txt
             python -X faulthandler tools/uicheck.py 2>&1 | Tee-Object -FilePath uicheck.txt
             Write-Host ("UICHECK 第二次結束碼 {0} (0x{1:X8})" -f $LASTEXITCODE, $LASTEXITCODE)
