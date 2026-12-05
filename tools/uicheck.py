@@ -88,7 +88,10 @@ for _m, _n in ((os, "stat"), (os, "listdir"), (os, "scandir"), (_sp, "Popen"), (
     _spy(_m, _n)
 try:
     import app as A
+    _t_st = time.perf_counter()
+    _io0 = sum(_MAINIO.values())
     win = A.MainWindow()
+    print(f"STARTUP 建主視窗 {(time.perf_counter() - _t_st) * 1000:.0f} ms（其中碰硬碟 {sum(_MAINIO.values()) - _io0} 次 × 30 ms 假網路）", flush=True)
     app._fs_window = win
     win.resize(1400, 900)
     win.show()

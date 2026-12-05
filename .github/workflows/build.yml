@@ -50,6 +50,8 @@ jobs:
         run: python -c "import py_compile,pathlib,json; [py_compile.compile(str(f), doraise=True) for f in list(pathlib.Path('app').glob('*.py'))+list(pathlib.Path('build').glob('*.py'))+list(pathlib.Path('tools').glob('*.py'))]; [json.loads(f.read_text(encoding='utf-8')) for f in pathlib.Path('app').glob('*.json')]; print('all program files OK')"
       - name: 檢查方法有沒有放錯 class（壞了就不發）
         run: python tools/selfcheck.py
+      - name: 檢查握手規則（算錯就不發）
+        run: python tools/hscheck.py
       - name: 檢查手機網頁的 JavaScript（壞了就不發）
         shell: bash
         run: |
