@@ -4022,6 +4022,19 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"FusionStitch V{APP_VERSION} — GoPro Fusion 360 預覽與轉檔")
         self.setWindowIcon(app_icon())
         self.setStyleSheet(stylesheet())
+        def _preload():                      # 🖱 開程式：轉檔紀錄、批次、剪輯參數這幾個大檔先在背景讀（畫面要用時多半已經讀好）
+            try:
+                core.low_thread_priority()
+                import history as _hi
+                _hi.records()
+                import batches as _ba
+                _ba._all()
+                import projects as _pj
+                with _pj._lock:
+                    _pj._load()
+            except Exception:
+                pass
+        threading.Thread(target=_preload, daemon=True, name="preload").start()
         try:                                 # 🛟 圖片解碼外掛（JPEG/PNG）先在畫面執行緒載好：背景執行緒同時第一次載入可能讓程式整個掛掉
             from PySide6.QtGui import QImageReader
             QImageReader.supportedImageFormats()
