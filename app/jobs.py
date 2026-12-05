@@ -622,6 +622,23 @@ class JobQueue:
                 time.sleep(2)
 
     # ---- public API (used by the UI; keep stable across hot updates)
+    def import_begin(self):
+        """📥 開始匯入一批：匯完才開始轉（不然第一支一進來就開轉，跟還在讀的匯入搶，匯到一半就斷）."""
+        with self.cv:
+            self._imp = getattr(self, "_imp", 0) + 1
+            self._imp_t = time.time()
+
+    def import_end(self, grace: float = 3.0):
+        with self.cv:
+            self._imp = max(0, getattr(self, "_imp", 0) - 1)
+            self._imp_until = time.time() + grace
+            self.cv.notify_all()
+
+    def importing(self) -> bool:
+        if getattr(self, "_imp", 0) and time.time() - getattr(self, "_imp_t", 0) < 15 * 60:   # 卡住最多等 15 分鐘
+            return True
+        return time.time() < getattr(self, "_imp_until", 0)
+
     def add(self, clip: dict, opts: dict) -> Job:
         self.ensure_worker()
         with self.cv:
@@ -776,6 +793,10 @@ class JobQueue:
             if not any(j.status == "queued" and getattr(j, "not_before", 0) <= time.time() for j in self.jobs):
                 self.cv.wait(5)               # only retries waiting for their time
                 return
+        if self.importing():                  # 📥 還在匯入：全部進來才開始
+            with self.cv:
+                self.cv.wait(1)
+            return
         if not in_schedule():
             self.waiting_schedule = True
             time.sleep(20)                    # outside the allowed hours: wait (the UI shows it)

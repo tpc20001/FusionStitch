@@ -19,7 +19,7 @@ import numpy as np
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, QSize, Qt, QTimer, Signal, QUrl
+from PySide6.QtCore import QObject, QPoint, QSize, Qt, QThread, QTimer, Signal, QUrl
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QDoubleSpinBox, QStackedWidget, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
@@ -4115,7 +4115,26 @@ class MainWindow(QMainWindow):
 
     def queue_clip(self, cid, preset=None, folder=None, clip=None) -> bool:
         """Queue with the saved calibration and the current output settings (or the given preset).
-        folder/clip: queue a clip of another footage folder (📂 複選資料夾) without switching to it."""
+        folder/clip: queue a clip of another footage folder (📂 複選資料夾) without switching to it.
+        📥 一次匯入很多支（迴圈裡一支一支呼叫）：全部匯完才開始轉；有一支出錯也不會中斷後面的."""
+        q = job_queue()
+        main_ = QThread.currentThread() == QApplication.instance().thread()
+        try:
+            q.import_begin()
+            if main_:
+                QTimer.singleShot(0, q.import_end)   # 迴圈跑完、回到畫面事件時才算匯入結束（3 秒後開始轉）
+        except Exception:
+            pass
+        try:
+            return self._queue_clip(cid, preset, folder, clip)
+        except Exception as e:
+            core.log(f"queue_clip {cid}: {e}\n{traceback.format_exc()}", "job_log.txt")
+            return False
+        finally:
+            if not main_:
+                q.import_end(5.0)
+
+    def _queue_clip(self, cid, preset=None, folder=None, clip=None) -> bool:
         folder = folder or self.folder
         c = clip if clip is not None else self.clips.get(cid)
         if not c or not c["complete"]:
