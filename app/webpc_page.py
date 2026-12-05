@@ -318,6 +318,7 @@ function mImg(c){return `<span class="qkTw"><img class="qkTh" loading="lazy" alt
 const mFresh=c=>c.complete&&!c.done&&!c.status;
 async function multiTick(force){const box=document.getElementById("qkMulti");clearTimeout(MS.timer);
   if(!box)return;if(!QDSEL.size){box.style.display="none";box.innerHTML="";MS.d=null;return;}
+  if(document.hidden&&!force){MS.timer=setTimeout(()=>multiTick(false),6000);return;}
   const g=MS.gen;let d;try{d=await post("/api/quick/multi",{dirs:[...QDSEL],force:!!force});}catch(e){MS.timer=setTimeout(()=>multiTick(false),5000);return;}
   if(g!==MS.gen||!box.isConnected)return;MS.d=d;
   d.groups.forEach(gr=>{if(!gr.clips||MS.touched.has(gr.folder))return;gr.clips.forEach(c=>{if(mFresh(c))MS.sel.add(c.mid);});});
@@ -459,7 +460,7 @@ ${c.complete?`<div class="oa"><button data-q="${esc(c.id)}" title="用上面選�
 /* ================= 轉檔佇列 ================= */
 let CUT=null;
 async function cuMount(box){if(!box)return;clearInterval(CUT);
-  const draw=async()=>{if(!box.isConnected){clearInterval(CUT);return;}let S;try{S=await J("/api/cloud");}catch(e){return;}
+  const draw=async()=>{if(!box.isConnected){clearInterval(CUT);return;}if(document.hidden)return;let S;try{S=await J("/api/cloud");}catch(e){return;}
     const c=S.chk||{};let h=`<h3>☁ 雲端更新</h3><div class="snote" style="margin:0 0 6px">目前 V${esc(S.cur)}（啟動器第 ${S.launcher} 版）。有新版只提示，按「更新」才下載（背景、不限速）。</div>`;
     if(S.dl){const d=S.dl,p=d.size?d.got/d.size*100:0;h+=`<div>⬇ 下載 ${esc(d.label)}：<b>${p.toFixed(0)}%</b>（${fmtB(d.got)} / ${fmtB(d.size||0)}，${fmtB(d.spd||0)}/s）</div><i class="pb"><u style="width:${p.toFixed(1)}%"></u></i>`;}
     else if(S.msg)h+=`<div>${esc(S.msg)}</div>`;
@@ -862,7 +863,7 @@ ${inf.length?`<div class="lvmu" style="margin:6px 0">ℹ 不完整（缺前或�
 let LVV=null;const LVCOL=l=>l>=8?"#2ecc71":l>=5?"#f1c40f":l>=3?"#ff9f43":"#ff6b6b";
 function lvSet(v){LVV=v;const el=$("#lvb");if(!el)return;const on=v.on!==false,l=v.lv||10;el.classList.toggle("off",!on);el.style.setProperty("--lc",LVCOL(l));
   el.querySelector("b").textContent=on?"Lv"+l:"OFF";el.querySelectorAll(".lvbars i").forEach((x,i)=>x.classList.toggle("on",on&&i<l));const m=$("#lvm");if(m)lvBody(m.firstElementChild);}
-async function lvTick(){try{lvSet(await J("/api/hs"));}catch(e){}}
+async function lvTick(){if(document.hidden)return;try{lvSet(await J("/api/hs"));}catch(e){}}
 function lvBody(box){const v=LVV||{};const P=v.peers||[];const W={0:"閒著",1:"背景小工作",2:"在做重工作",3:"使用者在等"};const M={alone:"照常跑",lead:"這邊先跑",yield:"讓別人先",split:"照分配"};
   const mem=v.members;const isM=a=>mem==null||mem.includes(a);const sh=Math.round((v.share||50)/10);
   const rows=(v.apps||[]).map(a=>{const p=a==="FusionStitch"?{name:"FusionStitch（這台）",want:null}:P.find(x=>x.app===a);
