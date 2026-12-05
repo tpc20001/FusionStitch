@@ -184,3 +184,18 @@ def _watch(st, g):
         elif d < 2 and stuck:
             core.log(f"恢復了，總共卡了 {time.time() - stuck:.0f} 秒", "freeze_log.txt")
             stuck = 0.0
+
+
+def stuck_info() -> dict:
+    """主程式畫面現在卡了幾秒、卡在哪一行（給手機看：主程式卡住時手機會跳出提示）."""
+    st = _LAST_ST
+    if st is None:
+        return {"sec": 0}
+    d = time.time() - st.get("beat", time.time())
+    if d < 3:
+        return {"sec": 0}
+    try:
+        w = _where(st["main"])
+    except Exception:
+        w = ""
+    return {"sec": round(d), "where": w}

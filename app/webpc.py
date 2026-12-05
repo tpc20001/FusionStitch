@@ -1340,7 +1340,50 @@ def badge() -> dict:
     js = list(q.jobs) if q else []
     return {"ok": True, "files": sum(1 for j in js if j.status == "done" and not j.opts.get("auto")),
             "pend": 0, "run": sum(1 for j in js if j.status == "running"),
-            "wait": sum(1 for j in js if j.status == "queued")}
+            "wait": sum(1 for j in js if j.status == "queued"), "stuck": _stuck()}
+
+
+def _stuck() -> dict:
+    try:
+        import freezewatch
+        return freezewatch.stuck_info()
+    except Exception:
+        return {"sec": 0}
+
+
+def restart_app() -> dict:
+    """🔄 主程式卡住、電腦前面按不動時，從手機重新啟動：先存佇列、停掉 FFmpeg，3 秒後重新開程式（轉到一半的會從中斷處繼續）."""
+    import subprocess
+    import sys as _sys
+    try:
+        q = _queue()
+        if q is not None:
+            for j in q.jobs:
+                if j.status == "running":
+                    j.status, j.message = "queued", "主程式重新啟動：從中斷處繼續"
+            q._save_now()
+    except Exception as e:
+        core.log(f"restart_app save: {e}")
+    try:
+        for ch in core.children(0):
+            try:
+                ch.kill()
+            except Exception:
+                pass
+    except Exception:
+        pass
+    exe = _sys.executable
+    core.log(f"🔄 手機要求重新啟動主程式（主程式卡住 {_stuck().get('sec', 0)} 秒）", "freeze_log.txt")
+    try:
+        if os.name == "nt":
+            subprocess.Popen(f'cmd /c timeout /t 3 /nobreak >nul & start "" "{exe}"', shell=True,
+                             creationflags=0x08000000, close_fds=True)
+        else:
+            subprocess.Popen([exe] + _sys.argv, close_fds=True)
+    except Exception as e:
+        return {"ok": False, "message": f"開不起新的：{e}"}
+    threading.Timer(0.8, lambda: os._exit(0)).start()
+    return {"ok": True, "message": "主程式 3 秒後重新開（轉到一半的會從中斷處繼續）"}
 
 
 def issues() -> dict:
@@ -1809,6 +1852,10 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 b = output_thumb(query.get("name", ""))
                 return (200, "image/jpeg", b) if b else (404, "text/plain", b"")
             return None
+        if path == "/api/restart_app":               # 🔄 主程式卡住時從手機重新啟動
+            if not body.get("confirm"):
+                return J({"ok": False, "message": "要確認"})
+            return J(restart_app())
         if path == "/api/safemode":                  # 🛟 安全模式開關
             core.set_cfg("safe_mode", bool(body.get("on")))
             core.set_cfg("fail_streak", 0)

@@ -1040,7 +1040,14 @@ function edbMark(){const d=EDB.d;if(!d)return;lsSet("fs_edb_seen",String(d.files
 async function edbPoll(){let d=null;try{d=await J("/api/badge");}catch(e){}if(!d||!d.ok)return;EDB.d=d;
   if(isNaN(edbSeen())||edbSeen()>d.files+d.pend)edbMark();const w=document.getElementById("sysPop");if(w&&w.dataset.t==="ed")edbMark();edbPaint();
   const nq=$("#nq");if(nq){nq.hidden=!d.run;nq.textContent=d.run;}
-  const nw=$("#nw");if(nw){nw.hidden=!d.wait;nw.textContent=d.wait||"";}}
+  const nw=$("#nw");if(nw){nw.hidden=!d.wait;nw.textContent=d.wait||"";}
+  stuckBar(d.stuck||{});}
+function stuckBar(st){let b=document.getElementById("stuckBar");
+  if(!st.sec||st.sec<8){if(b)b.remove();return;}
+  if(!b){b=document.createElement("div");b.id="stuckBar";b.style.cssText="position:fixed;left:8px;right:8px;top:8px;z-index:9999;background:#5a1620;color:#fff;border:1px solid #ff6b6b;border-radius:12px;padding:10px 12px;font-size:13.5px;box-shadow:0 6px 24px rgba(0,0,0,.5)";document.body.appendChild(b);
+    b.onclick=async e=>{if(!e.target.closest("#stuckGo"))return;if(!confirm("重新啟動電腦上的 FusionStitch？\n轉到一半的會從中斷處繼續（已完成的部分不會重做）。"))return;
+      try{const r=await post("/api/restart_app",{confirm:true});toast(r.message||"已送出");}catch(e2){toast("送不出去："+(e2.message||e2));}};}
+  b.innerHTML=`⚠ 電腦上的主程式卡住 <b>${st.sec}</b> 秒${st.where?`<div style="opacity:.75;font-size:11.5px;margin-top:3px;word-break:break-all">卡在：${esc(st.where)}</div>`:""}<div style="margin-top:8px;display:flex;gap:8px"><button id="stuckGo" class="btn" style="background:#ff6b6b;color:#111">🔄 重新啟動主程式</button><span style="opacity:.75;font-size:12px;align-self:center">轉到一半的會接著轉</span></div>`;}
 function edbPaint(){const d=EDB.d,b=document.querySelector('#sysFab [data-t="ed"]');if(!d||!b)return;const n=Math.max(0,d.files+d.pend-(edbSeen()||0)),N=b.querySelector(".fbN"),R=b.querySelector(".fbR");
   N.hidden=!n;N.textContent=n>99?"99+":"+"+n;R.hidden=!d.run;R.textContent=d.run;R.title=`正在轉 ${d.run} 個工作`;}
 const SYSPOP_T={pf:"📊 電腦效能",bg:"🖥 後台狀態",ed:"✂ 轉檔"};
