@@ -613,16 +613,19 @@ class LibraryPage(QWidget):
             self.table.item(r, 1).setText(self.table.item(r, 1).text() + "  ✎ 已調整")
 
     def clip_status(self, c) -> str:
-        q = job_queue()
-        for j in reversed(q.jobs):
-            if j.clip.get("id") == c["id"] and j.clip.get("folder") == self.main.folder:
-                if j.status == "running":
-                    return f"轉檔中 {j.progress * 100:.0f}%"
-                if j.status in ("queued", "paused"):
-                    return "佇列中" if j.status == "queued" else "已暫停"
-                if j.status == "error":
-                    return "失敗"
-                break
+        ctx = getattr(self, "_rs_ctx", None)
+        if ctx is not None:                          # refresh_status 一次建好的索引（以前每支都把整個佇列掃一遍）
+            js_ = ctx["jobs"].get(c["id"], ())
+        else:
+            js_ = [j for j in reversed(job_queue().jobs) if j.clip.get("id") == c["id"] and j.clip.get("folder") == self.main.folder]
+        for j in js_:                                # 只看最新的那一個工作
+            if j.status == "running":
+                return f"轉檔中 {j.progress * 100:.0f}%"
+            if j.status in ("queued", "paused"):
+                return "佇列中" if j.status == "queued" else "已暫停"
+            if j.status == "error":
+                return "失敗"
+            break
         outs, parts = self.outputs(c)
         if parts:
             return "未完成（可續轉）"
@@ -642,7 +645,11 @@ class LibraryPage(QWidget):
         if not fscache.isdir(out):
             return [], []
         key = f"GP{c['num']}_"
-        files = [f for f in self.main.out_files(out) if key in f]
+        ctx = getattr(self, "_rs_ctx", None)
+        if ctx is not None and ctx.get("out") == str(out) and re.fullmatch(r"\d{4}", str(c["num"])):
+            files = ctx["files"].get(key, [])
+        else:
+            files = [f for f in self.main.out_files(out) if key in f]
         outs = [str(out / f) for f in files if f.lower().endswith((".mp4", ".jpg")) and ".joining." not in f]
         parts = [str(out / f) for f in files if f.endswith(".parts")]
         return outs, parts
@@ -763,17 +770,38 @@ class LibraryPage(QWidget):
                 self.table.item(r, 1).setText(self.table.item(r, 1).text().replace("  ✎ 已調整", ""))
 
     def refresh_status(self):
-        for cid, r in self.rows.items():
-            c = self.main.clips.get(cid)
-            if not c:
-                continue
-            self._show_size(c, r)
-            st = self.clip_status(c)
-            it = self.table.item(r, self.ST)
-            if it.text() != st:
-                it.setText(st)
-                it.setForeground(TC("ok") if st == "已轉檔" else TC("err") if st in ("失敗", "不完整")
-                                 else TC("accent") if st else TC("text"))
+        # 🖱 先建一次索引（每支影片的工作、成品檔），幾百支 × 幾百個工作不用每支都從頭掃
+        fd = self.main.folder
+        jm: dict = {}
+        for j in reversed(job_queue().jobs):
+            if j.clip.get("folder") == fd:
+                jm.setdefault(j.clip.get("id"), []).append(j)
+        ctx = {"jobs": jm, "out": None, "files": {}}
+        try:
+            out = output_folder(fd)
+            ctx["out"] = str(out)
+            fm: dict = {}
+            for f in self.main.out_files(out):
+                for m in re.finditer(r"GP\d{4}_", f):
+                    fm.setdefault(m.group(0), []).append(f)
+            ctx["files"] = fm
+        except Exception:
+            ctx["out"] = None
+        self._rs_ctx = ctx
+        try:
+            for cid, r in self.rows.items():
+                c = self.main.clips.get(cid)
+                if not c:
+                    continue
+                self._show_size(c, r)
+                st = self.clip_status(c)
+                it = self.table.item(r, self.ST)
+                if it.text() != st:
+                    it.setText(st)
+                    it.setForeground(TC("ok") if st == "已轉檔" else TC("err") if st in ("失敗", "不完整")
+                                     else TC("accent") if st else TC("text"))
+        finally:
+            self._rs_ctx = None
         self.apply_filter()
 
     def _show_size(self, c, r):
@@ -812,7 +840,9 @@ class LibraryPage(QWidget):
         if it.text() != txt:
             it.setText(txt)
             it.setForeground(TC("text") if outs else TC("subtext"))
-        it.setToolTip(tip or "還沒轉檔：依目前全自動處理的預設、解析度和長度推算，轉完後會自動修正估算")
+        tip = tip or "還沒轉檔：依目前全自動處理的預設、解析度和長度推算，轉完後會自動修正估算"
+        if it.toolTip() != tip:
+            it.setToolTip(tip)
 
     def apply_filter(self):
         f = self.filter.currentText()
@@ -824,7 +854,8 @@ class LibraryPage(QWidget):
                     or (f == "失敗" and st == "失敗") or (f == "前後不完整" and st == "不完整")
                     or (f == "成品損壞／未完成" and (st.startswith("⚠") or st.startswith("未完成")))
                     or (f == "已調整" and "✎" in name))
-            self.table.setRowHidden(r, not show)
+            if self.table.isRowHidden(r) != (not show):      # 只有變了才動（每 3 秒重套一次）
+                self.table.setRowHidden(r, not show)
 
     def selected_ids(self):
         rows = sorted({i.row() for i in self.table.selectedIndexes()})
@@ -2804,6 +2835,14 @@ class QueuePage(QWidget):
         return f"{src}\n　　　　{j.output or ''}"
 
     def refresh(self):
+        # 🖱 整批改完才重畫一次（幾百列一起改時，不要每改一格就重新排版）
+        self.table.setUpdatesEnabled(False)
+        try:
+            self._refresh()
+        finally:
+            self.table.setUpdatesEnabled(True)
+
+    def _refresh(self):
         q = job_queue()
         js = list(q.jobs)
         ids = [j.id for j in js]
