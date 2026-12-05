@@ -2799,10 +2799,14 @@ class QueuePage(QWidget):
             elif what in ("up", "down"):
                 q.move(jid, -1 if what == "up" else 1)
             elif what == "open":
-                p = Path(j.output)
-                target = p if p.exists() else p.parent
-                if target.exists():
-                    subprocess.Popen(["explorer", "/select,", str(target)] if p.exists() else ["explorer", str(target)])
+                def _reveal(p=Path(j.output)):          # 🖱 網路磁碟睡著時問「在不在」要等：背景做
+                    try:
+                        target = p if p.exists() else p.parent
+                        if target.exists():
+                            subprocess.Popen(["explorer", "/select,", str(target)] if p.exists() else ["explorer", str(target)])
+                    except Exception:
+                        pass
+                threading.Thread(target=_reveal, daemon=True, name="reveal").start()
         self.refresh()
 
     def _pick_dir(self, edit, what):
@@ -4505,7 +4509,9 @@ class MainWindow(QMainWindow):
             if not quiet:
                 QMessageBox.information(self, "已在佇列", "這個輸出檔已經在佇列裡了。")
             return False
-        if os.path.exists(out):
+        exists_ = (os.path.basename(out) in set(self.out_files(Path(out).parent))) if quiet else os.path.exists(out)
+        # 🖱 一次加很多支（quiet）：用成品資料夾的清單快取判斷，不每支都去問網路磁碟；真的開始轉之前轉檔那邊會再確認一次
+        if exists_:
             if quiet:
                 return False
             if QMessageBox.question(self, "檔案已存在", f"{out}\n已存在，要覆蓋嗎？") != QMessageBox.Yes:

@@ -456,13 +456,26 @@ class OutputsPage(QWidget):
 
     # ---------------------------------------------------------------- actions
     def play(self, path: str):
-        if path and os.path.exists(path):
-            os.startfile(path)
+        def bg():                                # 🖱 網路磁碟睡著時「在不在」、開檔都要等：背景做
+            try:
+                if path and os.path.exists(path):
+                    os.startfile(path)
+            except Exception:
+                pass
+        threading.Thread(target=bg, daemon=True, name="play").start()
 
     def play360(self, path: str):
-        from PySide6.QtWidgets import QMessageBox
-        if not (path and os.path.exists(path)):
+        if not path:
             return
+
+        def bg():
+            ok = os.path.exists(path)
+            if ok:
+                self.main.bus.uiCall.emit(lambda: self._play360(path))
+        threading.Thread(target=bg, daemon=True, name="play360").start()
+
+    def _play360(self, path: str):
+        from PySide6.QtWidgets import QMessageBox
         try:
             import eqplayer
             self._players = [d for d in getattr(self, "_players", []) if d.isVisible()]
@@ -472,8 +485,14 @@ class OutputsPage(QWidget):
 
     def open_folder(self):
         f = self.folder()
-        if f and f.is_dir():
-            os.startfile(str(f))
+
+        def bg():
+            try:
+                if f and f.is_dir():
+                    os.startfile(str(f))
+            except Exception:
+                pass
+        threading.Thread(target=bg, daemon=True, name="openfolder").start()
 
     def _menu(self, pt):
         it = self.list.itemAt(pt)
