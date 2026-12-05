@@ -145,6 +145,35 @@ try:                                           # 佇列頁：300 支（完成／
     win.go(0)
 except Exception:
     print("QUEUEPAGE error\n" + traceback.format_exc(), flush=True)
+try:                                           # 📱 三支手機一直在問（佇列、效能、成品），主程式順不順
+    import webpc as _wp
+    _stop = [False]
+    _api_t = collections.defaultdict(list)
+
+    def _phone():
+        while not _stop[0]:
+            for _nm, _fn in (("queue", _wp.queue_state), ("perf", _wp.perf_data), ("outputs", lambda: _wp.outputs(""))):
+                _t0 = time.perf_counter()
+                try:
+                    _fn()
+                except Exception:
+                    pass
+                _api_t[_nm].append((time.perf_counter() - _t0) * 1000)
+            time.sleep(0.3)
+    _ths = [_th.Thread(target=_phone, daemon=True) for _ in range(3)]
+    for _t_ in _ths:
+        _t_.start()
+    _pl = []
+    _t_end = time.time() + 6
+    while time.time() < _t_end:
+        pump(0.5)
+        _pl.append(_fw0.ui_lag(0.5))
+    _stop[0] = True
+    _pl.sort()
+    print(f"PHONELAG 三支手機一直問：主程式延遲 中位 {_pl[len(_pl) // 2]:.0f} ms、最慢 {_pl[-1]:.0f} ms｜" + "、".join(
+        f"{k} 中位 {sorted(v)[len(v) // 2]:.0f} ms" for k, v in _api_t.items() if v), flush=True)
+except Exception:
+    print("PHONELAG error\n" + traceback.format_exc(), flush=True)
 try:                                           # 什麼都不做、停在快速轉檔頁 6 秒：主程式應該一直很順
     _idle = []
     _t_end = time.time() + 6
