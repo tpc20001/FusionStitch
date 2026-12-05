@@ -1,4 +1,4 @@
-"""🤝 程式握手（apphs/1，規則第 3 版）：同一台電腦上的幾個程式互相說「我現在要做什麼、用了多少」，誰需要就讓誰先跑。
+"""🤝 程式握手（apphs/1，規則第 7 版）：同一台電腦上的幾個程式互相說「我現在要做什麼、用了多少」，誰需要就讓誰先跑。
 
 這個檔是共用的：SortCut 和 FusionStitch 用的是同一份，**整個檔直接複製過去就能用**（只用 Python 標準函式庫、沒有 Qt）。
 完整規則看 HANDSHAKE_握手協定.md。
@@ -45,6 +45,13 @@
   * 給每個程式的規矩（不是 decide 算的，是寫程式要照做的）：重工作的執行緒／子程式優先權「低於一般」、
     硬碟 I/O 低優先；畫面執行緒不碰硬碟、網路、不等別的執行緒。
 
+規則第 7 版（2026-12-06：傳統硬碟輪流用）：
+  * 狀態檔的 use.hdd ＝ 這個程式現在正在大量讀寫的「傳統硬碟（HDD）」磁碟代號，例如 ['D']（SSD、網路磁碟不用報）。
+  * 💽 兩個程式同時大量讀寫同一顆 HDD → 讀寫頭來回跳，兩邊加起來比一個一個做還慢很多。所以同一顆 HDD 輪流：
+    lead_of 比較優先的那邊先用；一樣優先 → app 名字排前面的先用（兩邊算出來一定一樣）。
+    decide() 回傳 hdd_wait（要先等的磁碟代號 list）：在這些磁碟上「能等的」背景讀寫（預讀、搬檔、複製、備份）先停，
+    清單沒有了再繼續。正在轉檔／處理要讀的不用停（那個已經被 cpu_cap 管）。policy.json 的 hdd_turns=false 關掉這條。
+
 規則第 5 版（不浪費）：
   * 照分配分（split）時，對方的狀態檔 use.busy（0～100：它實際用掉分到的幾 %）連續 60 秒都 < 60 →
     這邊可以借它沒用到的 80%；它 busy 一回到 60 以上馬上還（下一輪就照原本分）。沒報 use.busy 的不借。
@@ -58,7 +65,7 @@ import time
 from pathlib import Path
 
 PROTO = 'apphs/1'
-RULES = 6              # 規則版本：改 decide 的規則就加 1（越大越新）
+RULES = 7              # 規則版本：改 decide 的規則就加 1（越大越新）
 EVERY = 2.0            # 幾秒寫一次
 STALE = 10.0           # 幾秒沒更新算不在
 LOSE_CPU = 20.0        # 讓路的那邊：重工作最多用整台 CPU 的 %
@@ -67,9 +74,9 @@ WANT_TXT = {0: '閒著', 1: '背景小工作', 2: '在做重工作', 3: '使用�
 APPS = ['FusionStitch', 'SortCut', 'ComfyRemote', 'TikLive']      # 勾選「這台電腦有誰參與」用的清單
 POLICY_RV = 4          # policy.json 的版本：舊版存的 reserve／idle 這類預設值換成第 3 版的
 POLICY_DEFAULT = {'share': {}, 'reserve': 10, 'idle_min': 2, 'reserve_on': True, 'reserve_when': 'active', 'stall_min': 4,
-                  'members': None, 'boss': ['ComfyRemote'], 'boss_cap': 80, 'others_cap': 5, 'fg_reserve': 15, 'ui_guard': True}
+                  'members': None, 'boss': ['ComfyRemote'], 'boss_cap': 80, 'others_cap': 5, 'fg_reserve': 15, 'ui_guard': True, 'hdd_turns': True}
 _PKEYS = ('share', 'reserve', 'idle_min', 'reserve_on', 'reserve_when', 'members', 'boss', 'boss_cap', 'others_cap', 'stall_min',
-          'fg_reserve', 'ui_guard')
+          'fg_reserve', 'ui_guard', 'hdd_turns')
 UI_SLOW_MS, UI_STUCK_MS = 300, 1000     # 🖱 第 6 版：別人的畫面晚這麼多就讓
 
 
@@ -188,6 +195,7 @@ def _policy_now():
     try: P['fg_reserve'] = max(0, min(50, float(P.get('fg_reserve') if P.get('fg_reserve') is not None else 15)))
     except Exception: P['fg_reserve'] = 15
     P['ui_guard'] = P.get('ui_guard') is not False
+    P['hdd_turns'] = P.get('hdd_turns') is not False
     return P
 
 
@@ -302,6 +310,22 @@ def decide_with(me, P, pol=None, idle=None):
     base = {'cpu_cap': None, 'nvenc_cap': None, 'no_new_heavy': False, 'peers': [_brief(p) for p in P], 'rules': RULES,
             'user_active': bool(active), 'budget': round(budget, 1), 'share': None, 'members': pol.get('members'), 'peer': '', 'stalled': stalled}
     sw = ''.join(f'（{s_["name"]} {s_["why"]}，不讓了）' for s_ in stalled)
+
+    # 💽 第 7 版：同一顆傳統硬碟輪流（優先的先；一樣 → app 名字排前面的先）
+    hd = lambda x: {str(d)[:1].upper() for d in ((x.get('use') or {}).get('hdd') or []) if str(d)[:1].isalpha()}
+    my_h, hw, hwhy = hd(me), [], ''
+    if my_h and pol.get('hdd_turns', True) and me.get('on', True):
+        for p in Q:
+            if int(p.get('want') or 0) < 1 or p.get('_stalled'):
+                continue
+            both = sorted(my_h & hd(p))
+            if not both:
+                continue
+            l = lead_of(me, p)
+            if l is p or (l is None and str(p.get('app') or '') < my):
+                hw += [d for d in both if d not in hw]
+                hwhy = f'（{nm_(p)} 正在用 {"、".join(d + ":" for d in both)} 硬碟，這邊能等的讀寫先等）'
+    base['hdd_wait'], base['hdd_why'] = hw, hwhy
 
     # 🖱 第 6 版：別人的畫面卡了 → 先讓；使用者正在用別的參與程式 → 多留 fg_reserve
     ui_cap, ui_why = None, ''

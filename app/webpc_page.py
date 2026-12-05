@@ -880,7 +880,8 @@ function lvBody(box){const v=LVV||{};const P=v.peers||[];const W={0:"閒著",1:"
 <div class="lvrow"><label>🧑‍💻 留給你 <select data-lvk="reserve">${[0,5,10,15,20,30,40].map(x=>`<option ${x===Math.round(v.reserve||0)?"selected":""}>${x}</option>`).join("")}</select>%</label>
  <label><select data-lvk="reserve_when"><option value="active" ${v.reserve_when!=="always"?"selected":""}>你在用電腦時才留</option><option value="always" ${v.reserve_when==="always"?"selected":""}>一直留</option></select></label></div>
 <div class="lvrow"><label>🖥 你在用 SortCut 等別的程式時多留 <select data-lvk="fg_reserve">${[0,5,10,15,20,30].map(x=>`<option ${x===Math.round(v.fg_reserve==null?15:v.fg_reserve)?"selected":""}>${x}</option>`).join("")}</select>% 給它</label>
- <label><input type="checkbox" data-lvk="ui_guard" ${v.ui_guard!==false?"checked":""}> 誰的畫面卡了大家先讓</label></div>
+ <label><input type="checkbox" data-lvk="ui_guard" ${v.ui_guard!==false?"checked":""}> 誰的畫面卡了大家先讓</label>
+ <label><input type="checkbox" data-lvk="hdd_turns" ${v.hdd_turns!==false?"checked":""}> 💽 同一顆傳統硬碟輪流用</label>${(v.hdd_wait||[]).length?`<span style="color:#ffc857">${esc(v.hdd_why||"")}</span>`:""}</div>
 <div class="lvrow"><label>👑 ${esc((v.boss||[]).join("、")||"—")} 要效能時用 <select data-lvk="boss_cap">${[50,60,70,80,85,90].map(x=>`<option ${x===Math.round(v.boss_cap||80)?"selected":""}>${x}</option>`).join("")}</select>%</label>
  <label>其他降到 <select data-lvk="others_cap">${[1,3,5,10,15,20].map(x=>`<option ${x===Math.round(v.others_cap||5)?"selected":""}>${x}</option>`).join("")}</select>%</label></div>
 <div class="lvrow"><label>👑 幾分鐘沒進度算卡住 <select data-lvk="stall_min">${[2,3,4,5,8,10,15].map(x=>`<option ${x===Math.round(v.stall_min||4)?"selected":""}>${x}</option>`).join("")}</select> 分</label></div>

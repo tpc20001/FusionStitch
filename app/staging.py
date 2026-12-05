@@ -158,7 +158,20 @@ def _uses_footage(job) -> bool:
     return not o.get("auto") and o.get("still") is None and job.clip.get("kind") == "video"
 
 
-def _copy(src: str, dst: Path, progress=None, cancel=None, tmp: Path | None = None):
+def _hdd_wait(paths) -> list:
+    """🤝 第 7 版握手：別的程式正在用的傳統硬碟（輪到它）→ 回那些磁碟代號（這邊能等的複製先等）."""
+    try:
+        import hsbridge
+        w = set(hsbridge.decide().get("hdd_wait") or [])
+    except Exception:
+        return []
+    if not w:
+        return []
+    import disks
+    return sorted({disks.drive(str(p)) for p in paths} & w)
+
+
+def _copy(src: str, dst: Path, progress=None, cancel=None, tmp: Path | None = None, may_wait: bool = False):
     tmp = tmp or dst.with_name(dst.name + ".copying")
     total = os.path.getsize(src)
     done = 0
@@ -168,6 +181,16 @@ def _copy(src: str, dst: Path, progress=None, cancel=None, tmp: Path | None = No
                 fo.close()
                 tmp.unlink(missing_ok=True)
                 return False
+            if may_wait:                                  # 💽 同一顆 HDD 別的程式正在用：預讀／搬檔先等它（輪流比一起快）
+                t_w = time.time()
+                while time.time() - t_w < 600:
+                    hw = _hdd_wait((src, tmp))
+                    if not hw or (cancel and cancel()):
+                        break
+                    _state["note"] = f"💽 {'、'.join(d + ':' for d in hw)} 硬碟別的程式正在用，{Path(src).name} 等它用完再複製"
+                    time.sleep(0.5)
+                if (_state.get("note") or "").startswith("💽"):
+                    _state["note"] = ""
             t_c = time.time()
             b = fi.read(CHUNK)
             if not b:
@@ -612,13 +635,13 @@ def _move_pending():
         if free < size + 1e9:
             _state["note"] = f"⚠ {dest.anchor} 空間不足，{src.name} 先留在中繼資料夾（空出空間後會自動搬）"
             return
-        _state["move"] = {"src": str(src), "done": 0, "total": size}
+        _state["move"] = {"src": str(src), "dst": str(dest), "done": 0, "total": size}
 
         def prog(d, t):
             _state["move"]["done"] = d
         tmp = dest.with_name(dest.name + ".fsmove")         # (not ".moving": an older mover may still run after a hot update)
         try:
-            _copy(str(src), tmp, prog)
+            _copy(str(src), tmp, prog, may_wait=True)
             used = Path(core.place_file(str(tmp), str(dest)))   # locked target -> name_2.mp4
         finally:
             _state["move"] = None
@@ -670,12 +693,12 @@ def _prefetch_one():
         dst = _src_of(jr) / _staged_name(f)
         tmp = _work_of(jr) / (dst.name + ".pcopy")
         _state["note"] = ""
-        _state["copy"] = {"src": f, "done": 0, "total": os.path.getsize(f), "root": str(jr)}
+        _state["copy"] = {"src": f, "dst": str(dst), "done": 0, "total": os.path.getsize(f), "root": str(jr)}
 
         def prog(d, t):
             _state["copy"]["done"] = d
         try:
-            ok = _copy(f, dst, prog, cancel=lambda: root() is None, tmp=tmp)
+            ok = _copy(f, dst, prog, cancel=lambda: root() is None, tmp=tmp, may_wait=True)
             if ok is False:
                 tmp.unlink(missing_ok=True)
         finally:

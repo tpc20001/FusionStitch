@@ -96,6 +96,19 @@ def state() -> dict:
     if prog != _g.get("prog"):
         _g["prog"] = prog
         _g["prog_t"] = now
+    hdd = []
+    try:                                    # 💽 第 7 版握手：這邊正在大量讀寫的傳統硬碟（別的程式要用同一顆就輪流）
+        import disks
+        ps = []
+        for j in run:
+            ps += list((getattr(j, "clip", None) or {}).get("front") or [])[:1] + [getattr(j, "output", "") or ""]
+        import staging as _stg
+        for k_ in ("copy", "move"):
+            c_ = _stg._state.get(k_) or {}
+            ps += [c_.get("src") or "", c_.get("dst") or ""]
+        hdd = sorted({disks.drive(x) for x in ps if x and disks.kind(x) == "HDD"} - {""})
+    except Exception:
+        hdd = []
     try:                                    # 🖱 第 6 版握手：自己畫面延遲（給別的程式看：這邊卡了它們會先讓）
         import freezewatch
         ui_lag = round(freezewatch.ui_lag(3.0))
@@ -103,7 +116,7 @@ def state() -> dict:
         ui_lag = None
     return {"ui_lag_ms": ui_lag, "on": core.cfg("hs_on") is not False, "want": want, "prog": prog, "prog_t": _g.get("prog_t", now) if (run or wait) else now,
             "prio": int(core.cfg("hs_prio") if core.cfg("hs_prio") is not None else 5), "what": what,
-            "use": {"cpu": _cpu(), "gpu": 0, "nvenc": len(enc), "disks": [],
+            "use": {"cpu": _cpu(), "gpu": 0, "nvenc": len(enc), "disks": hdd, "hdd": hdd,
                     "busy": 100 if enc else (30 if run else 0)}, "max": {"nvenc": 8}}
 
 
@@ -259,6 +272,7 @@ def status() -> dict:
             "members": P.get("members"), "boss": P.get("boss"), "boss_cap": P.get("boss_cap"), "others_cap": P.get("others_cap"),
             "reserve_when": P.get("reserve_when", "active"), "stalled": d.get("stalled") or [],
             "fg_reserve": P.get("fg_reserve", 15), "ui_guard": P.get("ui_guard", True),
+            "hdd_turns": P.get("hdd_turns", True), "hdd_wait": d.get("hdd_wait") or [], "hdd_why": d.get("hdd_why") or "",
             "stall_min": P.get("stall_min", 4), "gpu": _gpu()}
 
 
@@ -314,6 +328,9 @@ def act(body: dict) -> dict:
     if body.get("ui_guard") is not None:
         pol["ui_guard"] = bool(body["ui_guard"])
         msg.append("別的程式畫面卡了就讓：" + ("開" if body["ui_guard"] else "關"))
+    if body.get("hdd_turns") is not None:
+        pol["hdd_turns"] = bool(body["hdd_turns"])
+        msg.append("同一顆傳統硬碟輪流用：" + ("開" if body["hdd_turns"] else "關"))
     if body.get("reserve_when") in ("always", "active"):
         pol["reserve_when"] = body["reserve_when"]
         msg.append("留給你：" + ("一直留" if body["reserve_when"] == "always" else "有在用電腦時才留"))
