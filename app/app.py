@@ -5034,7 +5034,20 @@ def main(launcher_info: dict | None = None):
         core.log(f"exeicon: {e}")
     for msg in (launcher_info or {}).get("messages", []):
         QTimer.singleShot(800, lambda m=msg: QMessageBox.information(win, "更新", m))
-    return app.exec()
+    rc = app.exec()
+    for fn_ in (core.settings_flush, core.log_flush):   # 關程式：排著的設定／LOG 先寫掉
+        try:
+            fn_()
+        except Exception:
+            pass
+    try:
+        import projects
+        projects.flush()
+        import faulthandler
+        faulthandler.disable()              # 已經正常關了：之後 Python 收尾時的小錯不記成「程式當掉」
+    except Exception:
+        pass
+    return rc
 
 
 if __name__ == "__main__":
