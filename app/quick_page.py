@@ -776,7 +776,14 @@ class MultiDialog(QWidget):
     def _poll(self, force=False):
         import webpc
         d = webpc.quick_multi(self.dirs, force)
-        self._fill(d)
+        try:
+            import json as _js
+            sig = hash(_js.dumps(d, sort_keys=True, default=str))
+        except Exception:
+            sig = None
+        if sig is None or sig != getattr(self, "_sig", None) or force:   # 🖱 沒變就不整棵重建（幾百支時每 6 秒重建會頓、捲動位置也會跳）
+            self._sig = sig
+            self._fill(d)
         if not d.get("loading"):
             self._t.setInterval(6000)
 
