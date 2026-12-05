@@ -1184,7 +1184,7 @@ def procs() -> list:
     try:
         import psutil
         me = psutil.Process(os.getpid())
-        kids = me.children(recursive=True)
+        kids = core.children()
         n = psutil.cpu_count() or 1
     except Exception:
         return []

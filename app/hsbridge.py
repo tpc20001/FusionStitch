@@ -42,7 +42,7 @@ def _cpu() -> float:
         tot = me.cpu_percent(None)
         kids = _g.setdefault("kids", {})
         alive = set()
-        for ch in me.children(recursive=True):
+        for ch in core.children():
             alive.add(ch.pid)
             p = kids.get(ch.pid)
             if p is None:

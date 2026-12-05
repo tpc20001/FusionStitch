@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.84.0"
+APP_VERSION = "2.84.1"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -304,3 +304,22 @@ def bg_io():
                 k.SetThreadPriority(k.GetCurrentThread(), 0x00020000)             # THREAD_MODE_BACKGROUND_END
             except Exception:
                 pass
+
+
+_KIDS = {"t": 0.0, "v": [], "lock": threading.Lock()}
+
+
+def children(max_age: float = 2.0) -> list:
+    """這個程式開的子程式（psutil.Process，含孫子）：幾個地方每秒都要問，Windows 上每問一次要列出整台電腦的程式
+    （握著 Python 鎖十幾毫秒，主程式會頓一下）→ 大家共用 max_age 秒內的同一份."""
+    now = time.time()
+    with _KIDS["lock"]:
+        if now - _KIDS["t"] < max_age:
+            return list(_KIDS["v"])
+        try:
+            import psutil
+            v = psutil.Process().children(recursive=True)
+        except Exception:
+            v = []
+        _KIDS.update(t=time.time(), v=v)
+        return list(v)

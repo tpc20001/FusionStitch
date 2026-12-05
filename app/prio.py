@@ -67,7 +67,7 @@ def _tick() -> None:
     import psutil
     me = psutil.Process()
     alive = set()
-    for ch in me.children(recursive=True):
+    for ch in core.children():
         alive.add(ch.pid)
         if ch.pid in _S["done"]:
             continue

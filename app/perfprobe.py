@@ -165,7 +165,7 @@ def cpu_split(tag: str = "log") -> str:
         now = time.time()
         cur = {"self": sum(me.cpu_times()[:2])}
         roles: dict = {}
-        for k in me.children(recursive=True):
+        for k in core.children():
             try:
                 nm = k.name().lower()
                 if not nm.startswith(("ffmpeg", "ffprobe")):
