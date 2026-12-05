@@ -71,7 +71,7 @@ class Drop(QFrame):
         for u in e.mimeData().urls():
             p = u.toLocalFile()
             if p:
-                self.page.open_folder(p if os.path.isdir(p) else os.path.dirname(p))
+                self.page.open_folder(p)             # （是檔案還是資料夾，背景判斷：拖網路磁碟上的東西進來不卡）
                 break
 
 
@@ -379,6 +379,9 @@ class QuickPage(QWidget):
 
         def bg():
             import clips as clips_mod
+            nonlocal path
+            if os.path.isfile(path):                 # 拖進來的是檔案：用它所在的資料夾
+                path = os.path.dirname(path)
             ok = os.path.isdir(path)
             has = ok and clips_mod.has_clips(path)
             try:
