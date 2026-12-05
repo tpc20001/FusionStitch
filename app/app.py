@@ -3898,12 +3898,21 @@ class ChangelogPage(QWidget):
         self.txt = QTextBrowser()
         self.txt.setOpenExternalLinks(True)
         self.txt.setStyleSheet("QTextBrowser{background:#11161c;border:1px solid #252c35;border-radius:9px;padding:10px;font-size:10.5pt}")
+        self.txt.setPlainText("載入中…")
+        self._loaded = False
+        l.addWidget(self.txt, 1)
+
+    def showEvent(self, e):
+        """🖱 第一次打開這頁才讀、才排版（兩百多版的升級資訊，開程式時不用先做）."""
+        super().showEvent(e)
+        if self._loaded:
+            return
+        self._loaded = True
         try:
             log = json.loads((core.APP_DIR / "CHANGELOG.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             log = []
         self.txt.setHtml(changelog_html(log))
-        l.addWidget(self.txt, 1)
 
 
 class HelpPage(QWidget):
