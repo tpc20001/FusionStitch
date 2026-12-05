@@ -148,6 +148,14 @@ jobs:
         run: |
           $env:PATH = "$pwd\work\ffmpeg;" + $env:PATH
           python tools/pipebench.py work/ffmpeg/ffmpeg.exe
+      - name: 真的轉一支小影片（CPU 路徑：建素材 → run_video → 檢查成品長度；轉不出來就不發）
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $env:FUSIONSTITCH_PACKAGE = "$env:RUNNER_TEMP\fs_e2e_pkg"
+          python tools/e2e.py "$pwd\work\ffmpeg\ffmpeg.exe" 2>&1 | Tee-Object -FilePath e2e.txt
+          if (-not (Select-String -Path e2e.txt -Pattern "E2E OK" -SimpleMatch -Quiet)) { throw "轉不出影片" }
+          $global:LASTEXITCODE = 0
       - name: 做更新包和 update.json
         run: python tools/make_release.py --dist work/dist/FusionStitch --out out --repo "${{ steps.r.outputs.repo }}" --ffmpeg work/ffmpeg
       - uses: actions/upload-artifact@v4

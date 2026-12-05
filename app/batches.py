@@ -157,7 +157,7 @@ def free_of(folder: str) -> float | None:
         if bgwork.on_ui():
             import disks
             inf = disks.info(os.path.splitdrive(str(folder))[0] + "\\")
-            if inf.get("free") is not None:
+            if inf.get("total"):                     # （還沒讀過的話 disks 回的是空白預設值：不能當成 0 空間）
                 return float(inf["free"]) - _pending_to(os.path.splitdrive(str(folder))[0])
     except Exception:
         pass
