@@ -136,6 +136,9 @@ FAST_PIPE = os.environ.get("FS_FAST_PIPE", "1") != "0"
 BIG_PIPE = os.environ.get("FS_BIG_PIPE", "1") != "0"
 
 
+_PK: dict = {}
+
+
 def _peeker(proc):
     """Windows 大管線：回傳「管線裡現在有幾個位元組」的函式；其他情況 None."""
     if os.name != "nt" or not getattr(proc, "_bigpipe", False) or _safe():
@@ -143,9 +146,16 @@ def _peeker(proc):
     try:
         import ctypes
         import msvcrt
-        k32 = ctypes.windll.kernel32
+        from ctypes import wintypes as W
+        k32 = _PK.get("k")
+        if k32 is None:                           # 自己的一份、型別寫清楚（64 位元 handle 不截斷）
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.PeekNamedPipe.argtypes = [W.HANDLE, ctypes.c_void_p, W.DWORD, ctypes.c_void_p, ctypes.POINTER(W.DWORD),
+                                          ctypes.c_void_p]
+            k32.PeekNamedPipe.restype = W.BOOL
+            _PK["k"] = k32
         h = msvcrt.get_osfhandle(proc.stdout.fileno())
-        av = ctypes.c_ulong()
+        av = W.DWORD()
 
         def peek() -> int:
             if not k32.PeekNamedPipe(h, None, 0, None, ctypes.byref(av), None):
@@ -176,6 +186,9 @@ def popen_bigpipe_in(cmd: list, creationflags=0) -> subprocess.Popen:
             rfd = msvcrt.open_osfhandle(r, os.O_RDONLY)
             try:
                 p = subprocess.Popen(cmd, stdin=rfd, stderr=subprocess.PIPE, creationflags=creationflags)
+            except Exception:
+                _winapi.CloseHandle(w)            # 開不起來：另一頭也關掉（不漏 handle）
+                raise
             finally:
                 os.close(rfd)
             p.stdin = open(msvcrt.open_osfhandle(w, 0), "wb")
@@ -197,6 +210,9 @@ def popen_bigpipe(cmd: list, creationflags=0) -> subprocess.Popen:
             try:
                 p = subprocess.Popen(cmd, stdout=wfd, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                      creationflags=creationflags, bufsize=0)
+            except Exception:
+                _winapi.CloseHandle(r)            # 開不起來：另一頭也關掉（不漏 handle）
+                raise
             finally:
                 os.close(wfd)
             p.stdout = open(msvcrt.open_osfhandle(r, os.O_RDONLY), "rb", buffering=0)

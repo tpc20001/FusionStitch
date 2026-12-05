@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-06",
+  "title": "讀 FFmpeg 管線的 Windows 呼叫也寫清楚型別",
+  "version": "2.89.6",
+  "items": [
+   "🛟 讀 FFmpeg 畫面用的大管線：問「管線裡有多少」的 Windows 呼叫參數型別寫清楚（64 位元 handle 不截斷）",
+   "🛟 FFmpeg 開不起來時，大管線的另一頭也關掉（以前會漏 handle，開不起來的次數多了會越漏越多）"
+  ]
+ },
+ {
+  "date": "2026-12-06",
   "title": "調 FFmpeg 優先權的 Windows 呼叫寫清楚型別",
   "version": "2.89.5",
   "items": [
