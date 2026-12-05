@@ -579,8 +579,26 @@ class JobQueue:
         self._last_save = time.time()
         try:
             with self.lock:
-                data = {"jobs": [j.to_dict() for j in self.jobs if j.status != "cancelled"]}
-            txt = json.dumps(data, ensure_ascii=False)
+                js = [j for j in self.jobs if j.status != "cancelled"]
+            # 🖱 幾百支完成的工作每次存都要重新轉成文字（佔著 Python 幾十毫秒，主程式頓一下）：
+            #   完成／失敗的不會再變，轉一次就記住
+            cache = self.__dict__.setdefault("_jcache", {})
+            parts = []
+            for j in js:
+                if j.status in ("done", "error"):
+                    sig = (j.status, j.message, j.output, j.progress)
+                    hit = cache.get(j.id)
+                    if hit is None or hit[0] != sig:
+                        hit = (sig, json.dumps(j.to_dict(), ensure_ascii=False))
+                        cache[j.id] = hit
+                    parts.append(hit[1])
+                else:
+                    parts.append(json.dumps(j.to_dict(), ensure_ascii=False))
+            if len(cache) > len(js) + 200:
+                keep = {j.id for j in js}
+                for k_ in [k_ for k_ in cache if k_ not in keep]:
+                    cache.pop(k_, None)
+            txt = '{"jobs": [' + ", ".join(parts) + "]}"
             if txt == getattr(self, "_last_txt", None):
                 return                                  # 沒變就不寫（省硬碟）
             with _SAVE_LOCK:
