@@ -93,9 +93,19 @@ def path_for(clip: dict) -> Path | None:
     c = _PF.get(files[0])
     if c and time.time() - c[0] < 60:
         return _dir() / c[1]
-    try:
-        st = os.stat(files[0])
-    except OSError:
+    import bgwork
+    import fscache
+    if bgwork.on_ui():                              # 🖱 畫面執行緒：不在網路磁碟上等
+        if files[0] not in fscache._C:
+            bgwork.later(("st", files[0]), fscache._now, files[0])
+            return _dir() / c[1] if c else None    # 舊的先用；沒有就這次先當還沒有
+        st = fscache.stat(files[0])
+    else:
+        try:
+            st = os.stat(files[0])
+        except OSError:
+            st = None
+    if st is None:
         return None
     tag = hashlib.sha1(f"{os.path.abspath(files[0]).lower()}|{st.st_size}|{int(st.st_mtime)}".encode()).hexdigest()[:16]
     _PF[files[0]] = (time.time(), f"{tag}.jpg")
@@ -111,8 +121,11 @@ def problem(clip: dict) -> str:
     """Why no picture could be made ('' = fine or not tried yet)."""
     files = clip.get("front") or clip.get("back") or []
     if files:
+        import bgwork
         import fscache
-        if fscache.stat(files[0]) is None:          # 每秒都會問：網路磁碟上用快取
+        if files[0] not in fscache._C and bgwork.on_ui():   # 🖱 還沒問過：交給背景問，這次先當沒問題（每秒都會再看）
+            bgwork.later(("st", files[0]), fscache._now, files[0])
+        elif fscache.stat(files[0]) is None:          # 每秒都會問：網路磁碟上用快取
             return "讀不到檔案"
     p = path_for(clip)
     return _failed().get(p.name, "") if p else ""
@@ -137,6 +150,8 @@ def retry(clip: dict):
 
 
 def request(clip: dict, first: bool = False):
+    if time.time() < _S.get("noff_until", 0):
+        return                                    # FFmpeg 剛剛跑不起來：2 分鐘內不再一直試（以前每秒 20 支一直試）
     p = path_for(clip)
     if p is None or p.exists() or p.name in _failed():
         return
@@ -217,7 +232,11 @@ def _loop():
             if not out.exists():
                 _make(out, c)
         except NoFFmpeg as e:
-            core.log(f"framepair {out.name}: {e}（不記成這支影片的問題）")
+            if time.time() >= _S.get("noff_until", 0):
+                core.log(f"framepair: {e}（不記成影片的問題；2 分鐘後再試）")
+            _S["noff_until"] = time.time() + 120
+            with cv:
+                _S["todo"].clear()
         except Exception as e:
             _failed()[out.name] = str(e) or "讀不到畫面"
             _save_failed()
