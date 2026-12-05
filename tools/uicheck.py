@@ -109,21 +109,27 @@ try:
     import freezewatch as _fw
     import pace as _pace
 
-    def _burn(stop):
+    import random as _rnd
+    _DATA = [_rnd.random() for _ in range(400_000)]
+
+    def _burn(stop, kind):
         while not stop[0]:
-            t0 = time.perf_counter()
-            x = 0
-            while time.perf_counter() - t0 < 0.05:
-                for i in range(2000):
-                    x += i * i
+            if kind == "py":                      # 純 Python：每 2 ms 會換手
+                t0 = time.perf_counter()
+                x = 0
+                while time.perf_counter() - t0 < 0.05:
+                    for i in range(2000):
+                        x += i * i
+            else:                                 # 一次 C 呼叫握著 Python 鎖幾十 ms（像 GL 呼叫、大陣列整理）
+                sorted(_DATA)
             _pace.pace()
 
-    for guard in (False, True):
+    for kind, guard in (("py", False), ("py", True), ("c", False), ("c", True)):
         _core.set_cfg("ui_guard", guard)
         _pace._cache["t"] = 0.0
         _pace._ui.update(lv=1.0, t=0.0)
         stop = [False]
-        ths = [_th.Thread(target=_burn, args=(stop,), daemon=True) for _ in range(3)]
+        ths = [_th.Thread(target=_burn, args=(stop, kind), daemon=True) for _ in range(3)]
         for t_ in ths:
             t_.start()
         lags = []
@@ -135,7 +141,7 @@ try:
         for t_ in ths:
             t_.join(2)
         lags.sort()
-        print(f"UILAG 讓路{'開' if guard else '關'}：主程式延遲 中位 {lags[len(lags) // 2]:.0f} ms、最慢 {lags[-1]:.0f} ms、"
+        print(f"UILAG {'純Python' if kind == 'py' else '長C呼叫'} 讓路{'開' if guard else '關'}：主程式延遲 中位 {lags[len(lags) // 2]:.0f} ms、最慢 {lags[-1]:.0f} ms、"
               f"轉檔速度剩 {_pace._ui['lv'] * 100:.0f}%", flush=True)
     _core.set_cfg("ui_guard", True)
 except Exception:
