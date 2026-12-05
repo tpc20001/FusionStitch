@@ -151,6 +151,16 @@ def _pending_to_now(drive: str) -> float:
 
 
 def free_of(folder: str) -> float | None:
+    """（畫面執行緒呼叫時用 disks 的快取，不在網路磁碟上等）"""
+    try:
+        import bgwork
+        if bgwork.on_ui():
+            import disks
+            inf = disks.info(os.path.splitdrive(str(folder))[0] + "\\")
+            if inf.get("free") is not None:
+                return float(inf["free"]) - _pending_to(os.path.splitdrive(str(folder))[0])
+    except Exception:
+        pass
     try:
         p = Path(folder)
         while not p.exists() and p.parent != p:
@@ -221,10 +231,15 @@ def _job_bytes(j, stats: dict) -> float:
     if j.status == "done":                            # 完成的檔案大小不會變：記住，不用每次問硬碟
         v = _DONE_SZ.get(j.id)
         if v is None:
-            try:
-                v = _DONE_SZ[j.id] = float(os.path.getsize(j.output))
-            except OSError:
+            import bgwork
+            import fscache                            # 🖱 畫面執行緒問：網路磁碟上的檔交給背景問，這次先當 0
+            if not j.output:
                 return 0.0
+            if j.output not in fscache._C and bgwork.on_ui():
+                bgwork.later(("st", j.output), fscache._now, j.output)
+                return 0.0
+            sz = fscache.size(j.output)
+            v = _DONE_SZ[j.id] = float(sz or 0)       # 不在了（搬走／刪掉）也記住 0，不要每 3 秒再問一次
         return v
     import history
     src = 0
