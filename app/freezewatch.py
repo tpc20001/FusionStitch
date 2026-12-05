@@ -55,9 +55,14 @@ def ui_lag(window: float = 5.0) -> float:
     return max([cur] + xs) if xs else max(0.0, cur)
 
 
+_LAST_ST = None          # （給 pace 快速看心跳用：不用每次去拿 QApplication）
+
+
 def start():
+    global _LAST_ST
     from PySide6.QtCore import QTimer
     app, st = _st()
+    _LAST_ST = st
     st["gen"] += 1
     g = st["gen"]
     if st.get("timer") is None or st.get("tick") != TICK:

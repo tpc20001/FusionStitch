@@ -151,6 +151,14 @@ def pace(job=None):
     now = time.time()
     last = getattr(_tl, "last", None)
     _tl.last = now
+    if core.cfg("ui_guard") is not False:          # 🖱 主程式「現在」正等著（0.3 秒沒心跳）：馬上讓一下，不等下一秒的判斷
+        try:
+            import freezewatch
+            st_ = getattr(freezewatch, "_LAST_ST", None)
+            if st_ is not None and now - st_.get("beat", now) > 0.3:
+                time.sleep(0.03)
+        except Exception:
+            pass
     lv = level()
     if lv >= 0.999 or last is None:
         return
