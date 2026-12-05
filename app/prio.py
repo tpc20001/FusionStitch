@@ -38,6 +38,31 @@ def _mem_low(pid: int) -> None:
         pass
 
 
+def _gpu_low(pid: int | None = None) -> bool:
+    """顯示卡排程優先權「低於一般」（D3DKMTSetProcessSchedulingPriorityClass）：
+    你在看影片、用別的程式時，Windows 先排它們用顯示卡（桌面不卡）；沒人搶時一樣全速."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        g = ctypes.WinDLL("gdi32")
+        fn = g.D3DKMTSetProcessSchedulingPriorityClass
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        fn.restype = ctypes.c_long
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.GetCurrentProcess() if pid is None else k.OpenProcess(0x0200 | 0x0400, False, pid)
+        if not h:
+            return False
+        try:
+            return fn(ctypes.c_void_p(h), 1) == 0                # D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL
+        finally:
+            if pid is not None:
+                k.CloseHandle(ctypes.c_void_p(h))
+    except Exception:
+        return False
+
+
 def _tick() -> None:
     import psutil
     me = psutil.Process()
@@ -53,6 +78,8 @@ def _tick() -> None:
             if sys.platform == "win32":
                 ch.ionice(psutil.IOPRIO_LOW)
             _mem_low(ch.pid)
+            if core.cfg("gpu_low") is not False:
+                _gpu_low(ch.pid)
             _S["n"] += 1
         except Exception:
             pass
@@ -64,6 +91,9 @@ def start() -> None:
         return
     _S["started"] = True
     core.ui_thread_priority()                            # （呼叫的是畫面執行緒）
+    if core.cfg("ui_first") is not False and core.cfg("gpu_low") is not False:
+        ok = _gpu_low()                                  # 這個程式（拼接用的顯示卡）也排在你在用的程式後面
+        core.log(f"prio: 顯示卡排程優先權 低於一般 {'✓' if ok else '（這台不支援，略過）'}")
 
     def loop():
         while True:
