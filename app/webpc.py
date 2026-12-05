@@ -981,6 +981,7 @@ def perf_data() -> dict:
         hist.append({"cpu": cols.get("cpu", [None] * n)[i], "ram": cols.get("ram", [None] * n)[i],
                      "gpu": cols.get("gpu", [None] * n)[i], "enc": cols.get("enc", [None] * n)[i],
                      "dec": cols.get("dec", [None] * n)[i], "fps": cols.get("fps", [None] * n)[i],
+                     "ui": cols.get("ui", [None] * n)[i],
                      "disk": {k[5:]: cols[k][i] for k in cols if k.startswith("disk_")}})
     drives = [{"d": L, "busy": x.get("busy", 0), "rd": x.get("read", 0), "wr": x.get("write", 0)}
               for L, x in (d.get("disks") or {}).items()]
@@ -994,7 +995,7 @@ def perf_data() -> dict:
             pass
     q = _queue()
     run = q.running() if q else None
-    return {"time": time.strftime("%H:%M:%S"), "cpu": d.get("cpu"), "ram": d.get("ram_pct"),
+    return {"time": time.strftime("%H:%M:%S"), "cpu": d.get("cpu"), "ram": d.get("ram_pct"), "ui": d.get("ui"),
             "ram_used": d.get("ram_used"), "ram_total": d.get("ram_total"), "cores": d.get("cores"),
             "gpus": [{"name": getattr(pf, "gpu_name", "") or "GPU", "use": g.get("gpu"), "enc": g.get("enc"),
                       "dec": g.get("dec"), "temp": g.get("temp"), "power": g.get("power"),

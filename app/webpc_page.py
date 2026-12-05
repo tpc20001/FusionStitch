@@ -962,10 +962,11 @@ function cmRes(r){if(!r)return "";return `<div class="r2"><span>${esc(r.time)}</
 <div class="sttl"><b>平均顏色 RGB</b><span style="font-size:13px">${r.ours.mean.join(" ")}</span><small>原廠 ${r.official.mean.join(" ")}</small></div></div>
 <img src="${B}/api/cm/preview?t=${Date.now()}" style="width:100%;border-radius:8px;margin-top:6px"><div class="snote">上：我們原本（不調色）　中：套用原廠色彩　下：原廠</div>`;}
 /* ================= 📊 效能 ================= */
-const PFC={cpu:"#4dc9ff",ram:"#b48cff",disk:"#45d483",gpu:"#2ed3b7",enc:"#f0ad4e",dec:"#ff7eb6",fps:"#ffd166"};
+const PFC={cpu:"#4dc9ff",ram:"#b48cff",disk:"#45d483",gpu:"#2ed3b7",enc:"#f0ad4e",dec:"#ff7eb6",fps:"#ffd166",ui:"#7ee081"};
 function pfSeries(P,key){const H=P.hist||[];
   if(key==="cpu"||key==="ram"||key==="gpu"||key==="enc"||key==="dec")return {v:H.map(h=>h[key]),max:100,c:PFC[key]};
   if(key==="fps"){const v=H.map(h=>h.fps);return {v,max:Math.max(10,...v.filter(x=>x!=null))*1.2,c:PFC.fps};}
+  if(key==="ui"){const v=H.map(h=>h.ui);return {v,max:Math.max(300,...v.filter(x=>x!=null))*1.1,c:PFC.ui};}
   if(key.startsWith("disk:")){const L=key.slice(5),v=H.map(h=>(h.disk||{})[L]);return {v,max:Math.max(50,...v.filter(x=>x!=null))*1.15,c:PFC.disk};}
   return {v:[],max:100,c:"#888"};}
 function pfDraw(cv,s,big){if(!cv)return;const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1,W=r.width,H=r.height;if(!W)return;
@@ -983,6 +984,7 @@ function pfTiles(P){const T=[],g=(P.gpus||[])[0]||{};
     T.push({k:"enc",t:"NVENC（編碼）",v:Math.round(g.enc||0)+"%",sub:g.power!=null?"⚡ "+Math.round(g.power)+" W":""});T.push({k:"dec",t:"NVDEC（解碼）",v:Math.round(g.dec||0)+"%",sub:g.mem_total?"顯示記憶體 "+Math.round(g.mem_used/g.mem_total*100)+"%":""});}
   for(const d of P.drives||[])T.push({k:"disk:"+d.d,t:`磁碟 ${d.d}`,v:Math.round(d.busy)+"%",sub:`讀 ${fmtR(d.rd)} · 寫 ${fmtR(d.wr)}`});
   T.push({k:"fps",t:"轉檔速度",v:P.job?P.job.fps.toFixed(1)+" fps":"閒置",sub:P.job?esc(P.job.title)+" "+(P.job.progress*100).toFixed(0)+"%":""});
+  if(P.ui!=null)T.push({k:"ui",t:"🖱 主程式延遲",v:Math.round(P.ui)+" ms",sub:P.ui<100?"順":P.ui<300?"有點頓":"卡"});
   return T;}
 function pfDetail(P,k){const g=(P.gpus||[])[0]||{},it=[];
   if(k==="cpu")it.push(["使用率",P.cpu!=null?Math.round(P.cpu)+"%":"—"],["執行緒",P.cores||"—"]);
