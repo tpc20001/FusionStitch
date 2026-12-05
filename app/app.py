@@ -4168,6 +4168,20 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "素材不完整", f"{c['name']} 的前／後鏡頭檔案不完整，無法拼接。")
             return
         self.go(PAGE_EDITOR)
+        k = tuple(c.get("front") or [])
+        if c.get("kind") == "video" and k and k not in getattr(media, "_TLC", {}):
+            # 🖱 還沒讀過這支的資訊（網路磁碟可能要等）：背景先讀好，讀好再打開，主程式不等
+            self.statusBar().showMessage(f"讀取 {c['name']} 的影片資訊…", 8000)
+            tok = self._open_tok = object()
+
+            def bg():
+                try:
+                    media.timeline(list(k))
+                except Exception:
+                    pass
+                self.bus.uiCall.emit(lambda: self.editor.load(c) if tok is getattr(self, "_open_tok", None) else None)
+            threading.Thread(target=bg, daemon=True, name="open-clip").start()
+            return
         self.editor.load(c)
 
     def requeue_output(self, path: str) -> bool:
