@@ -73,11 +73,11 @@ jobs:
             Write-Host ("UICHECK 第二次結束碼 {0} (0x{1:X8})" -f $LASTEXITCODE, $LASTEXITCODE)
           }
           if (-not (Select-String -Path uicheck.txt -Pattern "UICHECK OK" -SimpleMatch -Quiet)) { throw "電腦版介面開不起來" }
-          foreach ($k in 1..3) {             # 🔎 暫時：多跑幾次看偶發掛掉的比例（不擋）
+          foreach ($k in 1..5) {             # 🔎 暫時：多跑幾次看偶發掛掉的比例（不擋）
             python -X faulthandler tools/uicheck.py *> "flake_$k.txt"
             $ok = Select-String -Path "flake_$k.txt" -Pattern "UICHECK OK" -SimpleMatch -Quiet
             Write-Host ("FLAKE 第 {0} 次：結束碼 0x{1:X8}、{2}" -f $k, $LASTEXITCODE, $(if ($ok) {"跑完"} else {"沒跑完"}))
-            if (-not $ok) { Get-Content "flake_$k.txt" | Select-String -Pattern "page ok|fatal|File .*app" | Select-Object -Last 25 | ForEach-Object { Write-Host "FLAKE   $_" } }
+            if (-not $ok) { Get-Content "flake_$k.txt" | Select-Object -Last 40 | ForEach-Object { Write-Host "FLAKE   $_" } }
           }
           $global:LASTEXITCODE = 0
           Remove-Item -Recurse -Force tools/ffmpeg
