@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.86.5"
+APP_VERSION = "2.86.6"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -146,8 +146,46 @@ _LOGN = {"n": 0}
 LOG_MAX = 40 << 20                 # 一個紀錄檔超過 40 MB：改名成 .old（只留一份舊的），重新開始
 
 
+_LOGQ: list = []
+_LOGL = threading.Lock()
+_LOGT = {"th": None}
+
+
+def _log_writer():
+    while True:
+        time.sleep(0.2)
+        log_flush()
+
+
+def log_flush():
+    """把畫面執行緒排著的紀錄寫進檔案（結束、重開前也叫一次）."""
+    with _LOGL:
+        items, _LOGQ[:] = list(_LOGQ), []
+    for file, line in items:
+        _log_write(file, line)
+
+
 def log(msg: str, file: str = "app_log.txt"):
     line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n"
+    if threading.current_thread() is threading.main_thread():
+        # 🖱 畫面執行緒不寫硬碟：排給背景那條寫（硬碟睡著、防毒在掃 LOG 時，主程式不跟著等）
+        with _LOGL:
+            _LOGQ.append((file, line))
+            if _LOGT["th"] is None:
+                _LOGT["th"] = threading.Thread(target=_log_writer, daemon=True, name="log-writer")
+                _LOGT["th"].start()
+                import atexit
+                atexit.register(log_flush)
+    else:
+        _log_write(file, line)
+    if sys.stdout and not getattr(sys, "frozen", False):
+        try:
+            sys.stdout.write(line)
+        except Exception:
+            pass
+
+
+def _log_write(file: str, line: str):
     try:
         p = LOG_DIR / file
         _LOGN["n"] += 1
@@ -161,11 +199,6 @@ def log(msg: str, file: str = "app_log.txt"):
             f.write(line)
     except OSError:
         pass
-    if sys.stdout and not getattr(sys, "frozen", False):
-        try:
-            sys.stdout.write(line)
-        except Exception:
-            pass
 
 
 def version_tuple(v) -> tuple:

@@ -36,12 +36,19 @@ def _names(folder: str) -> list[str]:
     c = _F.get(folder)
     if c and now - c[0] < 30:
         return c[1]
-    try:
-        ns = [p.name for p in Path(folder).glob("*.mp4") if ".tmp" not in p.name]
-    except OSError:
-        ns = []
-    _F[folder] = (now, ns)
-    return ns
+
+    def scan():
+        try:
+            ns = [p.name for p in Path(folder).glob("*.mp4") if ".tmp" not in p.name]
+        except OSError:
+            ns = []
+        _F[folder] = (time.time(), ns)
+        return ns
+    import bgwork
+    if bgwork.on_ui():                       # 🖱 畫面執行緒不列資料夾：先用上次的（沒有就空的），背景去列
+        bgwork.later(("donemark", folder), scan)
+        return c[1] if c else []
+    return scan()
 
 
 def _prefix(c: dict, meta: dict) -> str | None:

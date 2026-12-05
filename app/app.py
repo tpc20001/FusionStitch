@@ -3716,10 +3716,20 @@ class UpdatePage(DropPage):
         self.main.toast(r.get("message", ""), 8000)
 
     def fill_backups(self):
+        """備份清單：要讀 30 個資料夾裡的 core.py → 背景讀完再放進來（🖱 主程式不等硬碟）."""
+        def work():
+            try:
+                rows = [(f"V{updater.backup_version(p)}　{p.name}", str(p)) for p in updater.backups()[:30]]
+            except Exception:
+                rows = []
+            self.main.bus.uiCall.emit(lambda: self._fill_backups(rows))
+        threading.Thread(target=work, daemon=True, name="backups").start()
+
+    def _fill_backups(self, rows):
         self.backups.clear()
-        for p in updater.backups()[:30]:
-            it = QListWidgetItem(f"V{updater.backup_version(p)}　{p.name}")
-            it.setData(Qt.UserRole, str(p))
+        for t, p in rows:
+            it = QListWidgetItem(t)
+            it.setData(Qt.UserRole, p)
             self.backups.addItem(it)
 
     def pick(self):
@@ -3853,6 +3863,7 @@ class HelpPage(QWidget):
 class LogPage(QWidget):
     def __init__(self, main):
         super().__init__()
+        self.main = main
         l = QVBoxLayout(self)
         l.setContentsMargins(12, 10, 12, 10)
         top = QHBoxLayout()
@@ -3868,11 +3879,21 @@ class LogPage(QWidget):
         self.txt = QPlainTextEdit(); self.txt.setReadOnly(True); self.txt.setFont(QFont("Consolas", 9)); l.addWidget(self.txt, 1)
 
     def refresh(self):
+        """LOG 清單＋內容：背景讀（LOG 檔 40 MB、硬碟睡著也不卡主程式）."""
         cur = self.files.currentText()
+
+        def work():
+            try:
+                names = [p.name for p in sorted(core.LOG_DIR.glob("*.txt"))]
+            except OSError:
+                names = []
+            self.main.bus.uiCall.emit(lambda: self._refresh_apply(names, cur))
+        threading.Thread(target=work, daemon=True, name="logpage").start()
+
+    def _refresh_apply(self, names, cur):
         self.files.blockSignals(True)
         self.files.clear()
-        for p in sorted(core.LOG_DIR.glob("*.txt")):
-            self.files.addItem(p.name)
+        self.files.addItems(names)
         if cur:
             self.files.setCurrentIndex(max(0, self.files.findText(cur)))
         self.files.blockSignals(False)
@@ -3889,14 +3910,27 @@ class LogPage(QWidget):
         QMessageBox.information(self, "速度摘要", "已複製到剪貼簿，貼到對話就好。\n（下面也顯示出來了）")
 
     def show_file(self, *_):
-        p = core.LOG_DIR / self.files.currentText() if self.files.currentText() else None
-        if p and p.exists():
-            with open(p, "rb") as f_:
-                f_.seek(0, 2)
-                f_.seek(max(0, f_.tell() - 200_000))
-                data = f_.read().decode("utf-8", "replace")
-            self.txt.setPlainText(data)
-            self.txt.verticalScrollBar().setValue(self.txt.verticalScrollBar().maximum())
+        name = self.files.currentText()
+        if not name:
+            return
+        p = core.LOG_DIR / name
+
+        def work():
+            try:
+                with open(p, "rb") as f_:
+                    f_.seek(0, 2)
+                    f_.seek(max(0, f_.tell() - 200_000))
+                    data = f_.read().decode("utf-8", "replace")
+            except OSError:
+                return
+            self.main.bus.uiCall.emit(lambda: self._show_apply(name, data))
+        threading.Thread(target=work, daemon=True, name="logpage").start()
+
+    def _show_apply(self, name, data):
+        if self.files.currentText() != name:
+            return                                   # 讀的時候已經換別的檔了
+        self.txt.setPlainText(data)
+        self.txt.verticalScrollBar().setValue(self.txt.verticalScrollBar().maximum())
 
 
 # ======================================================================== main window
@@ -3923,6 +3957,7 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(app_icon())
         self.setStyleSheet(stylesheet())
         self.bus = Bus()
+        self.bus.uiCall.connect(lambda fn: fn())      # 先接好：頁面建構時就丟背景工作，回來的結果才不會掉
         self.folder = ""
         self.clips: dict = {}
         self.meta: dict = {}
@@ -3994,7 +4029,6 @@ class MainWindow(QMainWindow):
         self.bus.analysisDone.connect(self.editor.on_analysis)
         self.bus.analysisProgress.connect(self.editor.on_progress)
         self.bus.webUpdate.connect(self._web_update)
-        self.bus.uiCall.connect(lambda fn: fn())
         self.bus.jobFinished.connect(self._job_finished)
         q = job_queue()
         q.listeners[:] = [lambda j: self.bus.jobFinished.emit(j)]

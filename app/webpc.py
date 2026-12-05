@@ -1390,7 +1390,7 @@ def restart_app() -> dict:
             subprocess.Popen([exe] + _sys.argv, close_fds=True)
     except Exception as e:
         return {"ok": False, "message": f"開不起新的：{e}"}
-    threading.Timer(0.8, lambda: os._exit(0)).start()
+    threading.Timer(0.8, lambda: (core.log_flush(), os._exit(0))).start()
     return {"ok": True, "message": "主程式 3 秒後重新開（轉到一半的會從中斷處繼續）"}
 
 

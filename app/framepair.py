@@ -64,12 +64,21 @@ def _failed() -> dict:
     return _S["failed"]
 
 
+_FFS: list = [0.0, ""]
+
+
 def _ff_stamp() -> str:
+    """FFmpeg 的大小+時間（記 60 秒：不每次都去問硬碟）."""
+    now = time.time()
+    if now - _FFS[0] < 60:
+        return _FFS[1]
     try:
         st = os.stat(ff.FFMPEG)
-        return f"{st.st_size}:{int(st.st_mtime)}"
+        v = f"{st.st_size}:{int(st.st_mtime)}"
     except OSError:
-        return ""
+        v = ""
+    _FFS[0], _FFS[1] = now, v
+    return v
 
 
 class NoFFmpeg(OSError):
@@ -173,7 +182,14 @@ def request(clip: dict, first: bool = False):
     if time.time() < _S.get("noff_until", 0):
         return                                    # FFmpeg 剛剛跑不起來：2 分鐘內不再一直試（以前每秒 20 支一直試）
     p = path_for(clip)
-    if p is None or p.exists() or p.name in _failed():
+    if p is None or p.name in _failed():
+        return
+    import bgwork
+    if bgwork.on_ui():                               # 🖱 畫面執行緒不碰硬碟：只看記住的答案，在不在交給背景那條去確認
+        hit = _RD.get(str(p))
+        if hit and hit[1]:
+            return
+    elif p.exists():
         return
     with _S["cv"]:
         if str(p) not in _S["busy"] and not any(str(q) == str(p) for q, _c in _S["todo"]):

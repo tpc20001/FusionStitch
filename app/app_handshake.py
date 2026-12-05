@@ -73,10 +73,17 @@ _PKEYS = ('share', 'reserve', 'idle_min', 'reserve_on', 'reserve_when', 'members
 UI_SLOW_MS, UI_STUCK_MS = 300, 1000     # 🖱 第 6 版：別人的畫面晚這麼多就讓
 
 
+_FOLDER = []
+
+
 def folder():
+    if _FOLDER and time.time() - _FOLDER[1] < 60:     # 建過就記住 60 秒（不每次都去問硬碟；被刪掉的話 1 分鐘內補建）
+        return _FOLDER[0]
     base = os.environ.get('LOCALAPPDATA') or tempfile.gettempdir()
     p = Path(base) / 'AppHandshake'
-    try: p.mkdir(parents=True, exist_ok=True)
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        _FOLDER[:] = [p, time.time()]
     except Exception: pass
     return p
 
