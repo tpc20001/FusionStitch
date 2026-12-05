@@ -173,6 +173,13 @@ class PerfSampler:
                 for letter, d in disks.items():
                     self._push("disk_" + letter, (d["read"] + d["write"]) / 1048576)
                 self._push("fps", float(self.job_info.get("fps") or 0))
+                try:                                    # 🖱 主程式延遲（最近 1 秒最慢晚幾毫秒）
+                    import freezewatch
+                    ui_ = float(freezewatch.ui_lag(1.0))
+                except Exception:
+                    ui_ = 0.0
+                self.data["ui"] = ui_
+                self._push("ui", ui_)
             time.sleep(max(0.2, 1.0 - (time.time() - t)))
 
     def snapshot(self) -> dict:

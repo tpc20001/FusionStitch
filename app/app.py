@@ -2972,7 +2972,7 @@ class PerfPage(QWidget):
         spec = [("cpu", "CPU", "#4dc9ff", 100), ("ram", "記憶體", "#b48cff", 100), ("gpu", "GPU 3D（拼接）", "#45d483", 100),
                 ("enc", "NVENC（編碼）", "#f0ad4e", 100), ("dec", "NVDEC（解碼）", "#ff7eb6", 100),
                 ("temp", "GPU 溫度", "#ff6577", 100), ("power", "GPU 功耗", "#ffd166", None), ("vram", "顯示記憶體", "#7ee081", 100),
-                ("fps", "轉檔速度", "#4dc9ff", None)]
+                ("fps", "轉檔速度", "#4dc9ff", None), ("ui", "🖱 主程式延遲（越低越順）", "#45d483", None)]
         for i, (k, title, col_, vmax) in enumerate(spec):
             c = card(title)
             sp = Sparkline(col_, vmax); sp.setMinimumHeight(46)
@@ -3056,6 +3056,8 @@ class PerfPage(QWidget):
         put("vram", f"{(g.get('mem_used') or 0) / 1024:.1f} / {(g.get('mem_total') or 0) / 1024:.1f} GB" if g else "—", [])
         run = job_queue().running()
         put("fps", f"{run.fps:.1f} fps" if run else "閒置", hist.get("fps", []))
+        ui_ = float(data.get("ui") or 0)
+        put("ui", f"{ui_:.0f} ms" + ("　順" if ui_ < 100 else "　有點頓" if ui_ < 300 else "　卡"), hist.get("ui", []))
         if self._ins["html"] is not None:
             self.insight.setText(self._ins["html"])
             self._ins["html"] = None
