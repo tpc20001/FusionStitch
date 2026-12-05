@@ -2577,6 +2577,9 @@ class QueuePage(QWidget):
         self.hs_mem.setToolTip("這台電腦有哪些程式參與分配（沒在這台跑的不要勾）")
         self.hs_mem_menu = QMenu(self.hs_mem); self.hs_mem.setMenu(self.hs_mem_menu)
         self.hs_mem_menu.aboutToShow.connect(self._hs_mem_fill); hr.addWidget(self.hs_mem)
+        self.hs_hdd = QCheckBox("💽 硬碟輪流"); self.hs_hdd.setChecked(True)
+        self.hs_hdd.setToolTip("握手第 7 版：兩個程式同時大量讀寫同一顆傳統硬碟（HDD）時輪流用（讀寫頭不來回跳，兩邊都比較快）")
+        self.hs_hdd.toggled.connect(lambda v: self._hs_act(hdd_turns=bool(v))); hr.addWidget(self.hs_hdd)
         hr.addStretch(1)
         l.addLayout(hr)
         mr = QHBoxLayout()                                   # 🔝 最多用到幾 %（最高 95：留 5% 給電腦，不會整台卡死）
@@ -2719,6 +2722,8 @@ class QueuePage(QWidget):
                 self.hs_share.setValue(max(1, min(9, int(round((st.get("share") or 50) / 10)))))
             self.hs_share_lab.setText(f"FusionStitch {self.hs_share.value() * 10} : {100 - self.hs_share.value() * 10} {self._hs_other}")
             self.hs_res_on.setChecked(bool(st.get("reserve_on")))
+            if hasattr(self, "hs_hdd"):
+                self.hs_hdd.setChecked(st.get("hdd_turns") is not False)
             if not self.hs_res.hasFocus():
                 self.hs_res.setValue(int(st.get("reserve") or 0))
             if not self.hs_prio.hasFocus():
@@ -2729,7 +2734,8 @@ class QueuePage(QWidget):
             P = st.get("peers") or []
             who = "、".join(f"{p.get('name')} V{p.get('ver')}（{p.get('what') or '閒著'}）" for p in P) or "沒看到 SortCut"
             M = {"alone": "照常跑", "lead": "這邊先跑", "yield": "讓對方先", "split": "照分配"}
-            txt = f"　Lv{st.get('lv')} · {who} · {M.get(st.get('mode'), st.get('mode'))}：{st.get('why', '')} · 規則第 {st.get('rules')} 版"
+            txt = (f"　Lv{st.get('lv')} · {who} · {M.get(st.get('mode'), st.get('mode'))}：{st.get('why', '')}"
+                   + (f" · {st.get('hdd_why')}" if st.get("hdd_wait") else "") + f" · 規則第 {st.get('rules')} 版")
             self.hs_now.setText(txt if st["on"] else "　握手關著（兩邊各跑各的）")
             self.hs_now.setToolTip((st.get("err") or "") + ("\n" if st.get("err") else "") +
                                    f"這邊的規則第 {st.get('rules_own')} 版；用的是{'對方提供的較新版' if st.get('rules_from') == 'lib' else '自己的'}。"
