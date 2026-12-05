@@ -119,6 +119,32 @@ for name, fn in (("settings", webpc.settings), ("perf_data", webpc.perf_data), (
         errors.append(f"webpc.{name}:\n{res['e']}")
     else:
         print("api ok", name, "（逾時）" if th.is_alive() else "", flush=True)
+try:                                           # 佇列頁：300 支（完成／暫停），再一支一支加 80 支，量每次重畫要多久
+    import jobs as _jobs
+    _q = A.job_queue()
+    _c0 = {"id": "V1000", "num": "1000", "kind": "video", "front": [str(_FAKE / "100GFRNT" / "GPFR1000.MP4")],
+           "back": [str(_FAKE / "100GBACK" / "GPBK1000.MP4")], "complete": True, "folder": str(_FAKE)}
+    with _q.lock:
+        for _i in range(300):
+            _j = _jobs.Job(900000 + _i, dict(_c0), {"output": str(_FAKE / "stitched" / f"x{_i}.mp4")},
+                           "done" if _i % 2 else "paused")
+            _q.jobs.append(_j)
+    win.go(A.PAGE_QUEUE)
+    pump(0.5)
+    _t = time.perf_counter(); win.queue_page.refresh(); _t1 = (time.perf_counter() - _t) * 1000
+    _ts = []
+    for _i in range(80):
+        with _q.lock:
+            _q.jobs.append(_jobs.Job(990000 + _i, dict(_c0), {"output": str(_FAKE / "stitched" / f"y{_i}.mp4")}, "paused"))
+        _t = time.perf_counter(); win.queue_page.refresh(); _ts.append((time.perf_counter() - _t) * 1000)
+    _ts.sort()
+    print(f"QUEUEPAGE 380 列：重畫一次 {_t1:.0f} ms；每加一支後重畫 中位 {_ts[len(_ts) // 2]:.0f} ms、最慢 {_ts[-1]:.0f} ms", flush=True)
+    with _q.lock:
+        _q.jobs[:] = [x for x in _q.jobs if x.id < 900000]
+    win.queue_page.refresh()
+    win.go(0)
+except Exception:
+    print("QUEUEPAGE error\n" + traceback.format_exc(), flush=True)
 try:                                           # 什麼都不做、停在快速轉檔頁 6 秒：主程式應該一直很順
     _idle = []
     _t_end = time.time() + 6
