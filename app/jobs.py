@@ -828,7 +828,14 @@ class JobQueue:
             except Exception:
                 gpu_idle = False
             prep_ok = not prep_ or (len(prep_) < 2 and gpu_idle and not core.cfg("safe_mode"))
-            if len(busy_) >= limit or not prep_ok or len(act) >= limit + 2:
+            mem_ok = True
+            if act:                                # 💾 記憶體剩不到 2.5 GB：先不開新的一支（跑著的照跑），留給你在用的程式
+                try:
+                    import psutil
+                    mem_ok = psutil.virtual_memory().available > 2.5 * 2 ** 30
+                except Exception:
+                    pass
+            if len(busy_) >= limit or not prep_ok or not mem_ok or len(act) >= limit + 2:
                 self.cv.wait(2)
                 return
             try:                              # 🤝 握手：對方按了「這邊先跑」/優先比較高 → 新的先不開
@@ -1599,6 +1606,16 @@ def run_video(job: Job):
             except Exception:
                 pass
             n_workers = max(1, min(3, n_user, len(missing)))
+            try:                                  # 💾 記憶體不夠時少開幾段：一段約 1.2 GB（解碼、拼接、壓縮的緩衝），
+                import psutil                     #    記憶體吃緊 Windows 就會把你在用的程式換到硬碟上 → 整台卡
+                avail = psutil.virtual_memory().available / 2 ** 30
+                fit = max(1, int((avail - 2.0) // 1.2))
+                if fit < n_workers:
+                    core.log(f"💾 可用記憶體 {avail:.1f} GB：這支先同時轉 {fit} 段（原本 {n_workers} 段），留記憶體給你在用的程式",
+                             "job_log.txt")
+                    n_workers = fit
+            except Exception:
+                pass
             job.n_workers_used = n_workers
         in_fmt = ("p010le" if bits == 10 else "nv12") if use_gpu else "yuv420p"
         bsf = ("hevc_metadata" if preset["codec"] == "hevc" else "h264_metadata") + \
