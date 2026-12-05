@@ -373,12 +373,25 @@ class QuickPage(QWidget):
         QTimer.singleShot(300, self.fill)
 
     def open_folder(self, path):
+        """🖱 「在不在、這一層有沒有影片」要讀網路磁碟：在背景問，問完再回主程式顯示."""
         path = os.path.normpath(path)
-        if not os.path.isdir(path):
+        tok = self._open_tok = object()
+
+        def bg():
+            import clips as clips_mod
+            ok = os.path.isdir(path)
+            has = ok and clips_mod.has_clips(path)
+            try:
+                self.main.bus.uiCall.emit(lambda: self._open_done(tok, path, ok, has))
+            except Exception:
+                pass
+        threading.Thread(target=bg, daemon=True, name="open-folder").start()
+
+    def _open_done(self, tok, path, ok, has):
+        if tok is not getattr(self, "_open_tok", None) or not ok:
             return
         self._browse(path)
-        import clips as clips_mod
-        if not clips_mod.has_clips(path):        # 上層資料夾（例 DASHCAM）：只列出子資料夾，不讀全部影片（會卡）
+        if not has:                              # 上層資料夾（例 DASHCAM）：只列出子資料夾，不讀全部影片（會卡）
             self._bo = path
             self.table.setRowCount(0); self._rows = {}
             self.empty.setText("這一層沒有直接放影片：雙擊進入有影片的資料夾，\n或在左邊勾選資料夾，按「📂 勾選的資料夾全部加入佇列」（勾了才會讀）")
