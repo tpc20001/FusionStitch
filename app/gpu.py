@@ -721,8 +721,9 @@ class GPUStitcher:
             self.raw = None                      # the driver refused: the moderngl way from now on
         for key, buf in (("f", front), ("b", back)):
             ty, tuv = self.src[key]
-            ty.write(buf[:ysz])
-            tuv.write(buf[ysz:ysz * 3 // 2])
+            mv = memoryview(buf)                 # 🖱 不複製：以前切 bytearray 會先複製 13 MB（握著 Python 鎖），主程式等它
+            ty.write(mv[:ysz])
+            tuv.write(mv[ysz:ysz * 3 // 2])
 
     def _collect(self, pbo, dst):
         """Copy a finished frame out of its pixel buffer (waits for the GPU to get there)."""
