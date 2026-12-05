@@ -153,6 +153,7 @@ jobs:
         timeout-minutes: 8
         run: |
           $env:FUSIONSTITCH_PACKAGE = "$env:RUNNER_TEMP\fs_e2e_pkg"
+          $env:PATH = "$pwd\work\ffmpeg;" + $env:PATH
           python tools/e2e.py "$pwd\work\ffmpeg\ffmpeg.exe" 2>&1 | Tee-Object -FilePath e2e.txt
           if (-not (Select-String -Path e2e.txt -Pattern "E2E OK" -SimpleMatch -Quiet)) { throw "轉不出影片" }
           $global:LASTEXITCODE = 0
