@@ -223,7 +223,7 @@ video{width:100%;border-radius:8px;background:#000;margin-top:6px}
 .lc.live{border-color:#1f5c3a}.lc.bad{border-color:#6b2a33}.lc.run{border-color:#2b6a9c}.lc.wait{border-color:#6b5a14}
 </style></head><body>
 <header><div class="bar"><div class="logo"><span class="lgi"><img src="/icon.svg" alt=""><!--PCB--></span>FusionStitch<span class="pc" id="pcn"><!--PCN--></span></div><button id="inst" class="inst" hidden>📲 安裝 App</button><div class="rt"><button type="button" class="lvb" id="lvb" title="🤝 效能分配（跟 SortCut、ComfyRemote）：點一下看詳細"><span class="lvbars"><i style="height:5px"></i><i style="height:6px"></i><i style="height:7px"></i><i style="height:8px"></i><i style="height:9px"></i><i style="height:10px"></i><i style="height:11px"></i><i style="height:12px"></i><i style="height:13px"></i><i style="height:14px"></i></span><b>Lv–</b></button><div id="clk" class="clk"></div><span class="ver" id="ver" title="程式版本">V</span></div></div>
-<nav id="tabs"><button data-t="quick">★ 快速轉檔</button><button data-t="lib">素材庫</button><button data-t="queue">轉檔佇列<em id="nq" hidden></em></button><button data-t="outs">成品<em id="no" hidden></em></button><button data-t="tools" class="tset">工具</button><button data-t="set" class="tset">設定</button></nav></header>
+<nav id="tabs"><button data-t="quick">★ 快速轉檔</button><button data-t="queue">轉檔佇列<em id="nq" hidden></em></button><button data-t="outs">成品<em id="no" hidden></em></button><button data-t="tools" class="tset">工具</button><button data-t="set" class="tset">設定</button></nav></header>
 <main id="v"></main><div class="toast" id="toast"></div>
 <script>
 "use strict";
@@ -625,7 +625,7 @@ ${withJobs?`<div class="btj">${L.map(j=>JC(j,b)).join("")}</div>`:""}</div>`;ret
   if(ACT.length)h+=sec("batches",`📁 進行中的批次（${ACT.length}）`,ACT.map(b=>BC(b,false)).join(""),true);
   if(OLD.length){const n=OLD.reduce((a,b)=>a+b.n,0),c=bcolGet(),op=c.has("o:q:hist")&&!c.has("q:hist");
     h+=sec("hist",`📜 歷史紀錄（已完成 ${OLD.length} 批、${n} 支）`,op?OLD.map(b=>BC(b,true)).join(""):"",false);}
-  if(!d.jobs.length)h+='<div class="empty">佇列是空的：到「素材庫」選素材加入</div>';
+  if(!d.jobs.length)h+='<div class="empty">佇列是空的：到「★ 快速轉檔」選素材加入</div>';
   const y=window.scrollY;const OLDI=keepImgsBefore(host);host.innerHTML=h;const hh=document.getElementById("QHERO");if(hh)hh.innerHTML=hero;keepImgsAfter(host,OLDI);liveStart();
   {const c=bcolGet();const se=host.querySelector('[data-qs="set"]');if(se&&!c.has("o:q:set"))se.classList.add("cl");}
   window.scrollTo(0,y);
@@ -1225,7 +1225,7 @@ function route(){clearTimeout(S.timer);S.pending=null;const h=(location.hash||"#
   const key=location.hash||"#quick";SCR.key="";window.scrollTo(0,0);V().onclick=null;
   if(a==="quick"){S.qk=null;viewQuick();}else if(a==="queue"){S.q=null;viewQueue();}else if(a==="outs")viewOuts();else if(a==="tools")viewTools();else if(a==="tool")viewTool(arg);else if(a==="set")viewSet();
   else if(a==="bg"){V().innerHTML='<div class="tlh"><button class="back" onclick="location.hash=\'tools\'">‹</button><b>🖥 後台狀態</b></div><div class="panel" id="bgsRoot" style="padding:10px"></div>';$("#clk").textContent="";bgsMount($("#bgsRoot"));}
-  else{S.lib=null;viewLib();}
+  else{location.replace("#quick");}   // 素材庫分頁拿掉了（2026-12-06）：舊連結回快速轉檔
   setTimeout(()=>{SCR.key=key;const y=SCR.m[key]||0;if(y)window.scrollTo(0,y);},400);}
 async function head(){try{const d=await J("/api/status");$("#ver").textContent="V"+d.version;document.title="FusionStitch・V"+d.version;}catch(e){}
   try{const o=await J("/api/outputs");const seen=+lsGet("fs_outs_seen",0),n=o.items.filter(x=>x.mtime>seen).length;const e=$("#no");if(e&&location.hash!=="#outs"){if(!seen&&o.items.length){lsSet("fs_outs_seen",String(o.items[0].mtime));e.hidden=true;}else{e.hidden=!n;e.textContent=n;}}}catch(e){}}
