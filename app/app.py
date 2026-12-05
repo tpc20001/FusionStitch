@@ -485,7 +485,7 @@ class LibraryPage(QWidget):
             self.scan(d)
 
     def scan(self, folder):
-        if not folder or not os.path.isdir(folder):
+        if not folder:
             return
         self.main.folder = folder
         set_cfg("last_folder", folder)
@@ -495,7 +495,23 @@ class LibraryPage(QWidget):
 
         def work():
             from concurrent.futures import ThreadPoolExecutor
+            if not os.path.isdir(folder):        # （網路磁碟沒開時這一步會等很久：在背景問，不卡畫面）
+                bus.scanDone.emit([])
+                return
             found = clipscan.scan(folder)
+
+            def thumb(c):                         # 縮圖也在背景讀好（QImage 可以在背景執行緒用）
+                p = c.get("thm") or (c["front"][0] if c["kind"] == "photo" and c["front"] else None)
+                if p:
+                    try:
+                        from PySide6.QtGui import QImage
+                        im = QImage(p)
+                        if not im.isNull():
+                            c["_ti"] = im.scaled(96, 54, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+                    except Exception:
+                        pass
+            with ThreadPoolExecutor(8) as ex:
+                list(ex.map(thumb, found))
             bus.scanDone.emit(found)
             with ThreadPoolExecutor(4) as ex:      # ffprobe is I/O bound: probe 4 clips at a time
                 for c, meta in zip(found, ex.map(clip_meta, found)):
@@ -513,11 +529,9 @@ class LibraryPage(QWidget):
             self.rows[c["id"]] = r
             it = SortItem()
             it.setData(SORT_ROLE, r)
-            thumb = c.get("thm") or (c["front"][0] if c["kind"] == "photo" and c["front"] else None)
-            if thumb:
-                pm = QPixmap(thumb)
-                if not pm.isNull():
-                    it.setIcon(QIcon(pm.scaled(96, 54, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)))
+            ti = c.pop("_ti", None)
+            if ti is not None:
+                it.setIcon(QIcon(QPixmap.fromImage(ti)))
             it.setData(Qt.UserRole, c["id"])
             self.table.setItem(r, 0, it)
             self.table.setItem(r, 1, SortItem(c["name"] + ("" if c["complete"] else "  ⚠ 前後不完整")
@@ -557,7 +571,18 @@ class LibraryPage(QWidget):
         self.table.item(r, 5).setData(SORT_ROLE, float(meta.get("size") or 0))
         if self.kit.h.sort_col >= 0:
             self._resort.start()                 # lengths / sizes arrive after the scan: sort again
-        self.refresh_status()
+        self.refresh_status_soon()
+
+    def refresh_status_soon(self, ms: int = 400):
+        """很多支的資訊陸續回來時：合併成一次（以前每回來一支就把整張表重算一次，80 支＝算 80 遍）."""
+        if getattr(self, "_rs_pending", False):
+            return
+        self._rs_pending = True
+
+        def go():
+            self._rs_pending = False
+            self.refresh_status()
+        QTimer.singleShot(ms, go)
 
     def _after_sort(self, sorted_):
         if not sorted_:                              # back to the scan order

@@ -543,12 +543,19 @@ class JobQueue:
                 st = "queued" if auto else "paused"
             j = Job(d["id"], d["clip"], d["opts"], st)
             j.progress, j.message, j.created = d.get("progress", 0), d.get("message", ""), d.get("created", time.time())
-            if st in ("queued", "paused") and Path(j.output + ".parts").exists():
-                j.message = "從中斷處繼續（已完成的部分不會重做）"
             if auto and d.get("status") in ("running", "queued"):
                 j.not_before, j.hold = time.time() + HOLD_S, True     # ⏳ 開程式先等 3 分鐘才自動繼續
             self.jobs.append(j)
             self._next = max(self._next, j.id + 1)
+
+        def mark_parts(js=list(self.jobs)):        # 🖱 開程式：「有沒有轉到一半」要問網路磁碟，在背景問（不卡開程式）
+            for j in js:
+                try:
+                    if j.status in ("queued", "paused") and j.output and Path(j.output + ".parts").exists():
+                        j.message = "從中斷處繼續（已完成的部分不會重做）"
+                except Exception:
+                    pass
+        threading.Thread(target=mark_parts, daemon=True, name="queue-parts").start()
 
     def save(self):
         """連續存很多次（例：一次加入幾百支）時合併成一次：0.5 秒內再存 → 0.6 秒後統一寫一次."""
