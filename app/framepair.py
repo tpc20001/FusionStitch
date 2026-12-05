@@ -124,6 +124,12 @@ def ready(clip: dict) -> Path | None:
     now = time.time()
     if hit is not None and (hit[1] or now - hit[0] < 2):
         return p if hit[1] else None
+    import bgwork
+    if bgwork.on_ui():                               # 🖱 畫面執行緒不等硬碟：背景去看，這次先用上次的答案
+        def _chk(k=k, p=p):
+            _RD[k] = (time.time(), p.exists())
+        bgwork.later(("rd", k), _chk)
+        return None
     ok = p.exists()
     _RD[k] = (now, ok)
     if len(_RD) > 5000:
