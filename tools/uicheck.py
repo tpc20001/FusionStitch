@@ -272,4 +272,5 @@ if errors:
     print("UICHECK FAILED:\n" + "\n".join(errors), flush=True)
     _orig_exit["os._exit"](1)
 print("UICHECK OK", flush=True)
+faulthandler.disable()                          # 測完直接結束時 Qt 還開著，偶爾在結束那一下出錯：不算、不印
 _orig_exit["os._exit"](0)
