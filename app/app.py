@@ -4002,7 +4002,8 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(300, lambda: self.set_float(True))
         if adopt:
             QTimer.singleShot(0, lambda: self._adopt(adopt))
-        elif cfg("last_folder") and os.path.isdir(cfg("last_folder")) and __import__("clips").has_clips(cfg("last_folder")):
+        elif cfg("last_folder"):
+            # 🖱 開程式：上次的素材資料夾常在網路磁碟（可能還沒醒）→「在不在、有沒有影片」都在背景問（以前在這裡等，一開就卡）
             QTimer.singleShot(100, lambda: self.library.scan(cfg("last_folder")))
         QTimer.singleShot(700, self._hold_prompt)
         try:
@@ -4128,7 +4129,7 @@ class MainWindow(QMainWindow):
         if self._out_cache[1] == str(folder) and now - self._out_cache[0] < 3:
             return self._out_cache[2]
         import bgwork
-        if self._out_cache[1] == str(folder) and bgwork.on_ui():   # 畫面執行緒：先用上次的清單，背景重讀
+        if bgwork.on_ui():                   # 畫面執行緒：先用上次的清單（換資料夾時先當空的），背景重讀
             def _bg(folder=folder):
                 try:
                     fs = os.listdir(folder)
@@ -4136,7 +4137,7 @@ class MainWindow(QMainWindow):
                     fs = []
                 self._out_cache = (time.time(), str(folder), fs)
             bgwork.later(("outfiles", str(folder)), _bg)
-            return self._out_cache[2]
+            return self._out_cache[2] if self._out_cache[1] == str(folder) else []
         try:
             files = os.listdir(folder)
         except OSError:
