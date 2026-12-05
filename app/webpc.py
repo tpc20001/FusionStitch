@@ -1181,6 +1181,9 @@ def _role(cmd: list) -> str:
     return f"其他 ffmpeg 工作 {f0}"
 
 
+_ROLE: dict = {}
+
+
 def procs() -> list:
     """這個程式開的 ffmpeg／ffprobe：每個在做什麼、吃多少 CPU（％ 是整台電腦的，跟工作管理員一樣）."""
     try:
@@ -1204,13 +1207,18 @@ def procs() -> list:
             else:
                 cpu = pr.cpu_percent(None) / n
             seen.add(k.pid)
-            out.append({"pid": k.pid, "name": nm, "role": _role(k.cmdline()), "cpu": cpu,
+            rk = (k.pid, pr.create_time())
+            if rk not in _ROLE:                       # 做什麼不會變：問一次就記住（讀別的程式的命令列要開它的記憶體）
+                _ROLE[rk] = _role(k.cmdline())
+            out.append({"pid": k.pid, "name": nm, "role": _ROLE[rk], "cpu": cpu,
                         "mem": k.memory_info().rss})
         except Exception:
             continue
     for pid in list(_PR):
         if pid not in seen:
             _PR.pop(pid, None)
+    for rk in [rk for rk in _ROLE if rk[0] not in seen]:
+        _ROLE.pop(rk, None)
     out.sort(key=lambda x: -(x["cpu"] or 0))
     return out[:40]
 
