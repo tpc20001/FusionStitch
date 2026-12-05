@@ -78,7 +78,7 @@ def start():
         t.start()
         st["timer"], st["tick"] = t, TICK
     st["beat"] = time.time()
-    gc_watch()
+    gc_unwatch()                                       # （V2.87.4 的 gc 計時在 CI 會讓程式直接掛掉：先拿掉）
     threading.Thread(target=_watch, args=(st, g), daemon=True, name="freezewatch").start()
 
 
@@ -163,6 +163,12 @@ def gc_watch():
     for cb in [c for c in gc.callbacks if getattr(c, "__name__", "") == "_gc_cb"]:   # 熱更新：拿掉舊版的
         gc.callbacks.remove(cb)
     gc.callbacks.append(_gc_cb)
+
+
+def gc_unwatch():
+    import gc
+    for cb in [c for c in gc.callbacks if getattr(c, "__name__", "") == "_gc_cb"]:
+        gc.callbacks.remove(cb)
 
 
 def hot_spots(n: int = 6) -> list:
