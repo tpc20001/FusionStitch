@@ -4022,6 +4022,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"FusionStitch V{APP_VERSION} — GoPro Fusion 360 預覽與轉檔")
         self.setWindowIcon(app_icon())
         self.setStyleSheet(stylesheet())
+        try:                                 # 🛟 圖片解碼外掛（JPEG/PNG）先在畫面執行緒載好：背景執行緒同時第一次載入可能讓程式整個掛掉
+            from PySide6.QtGui import QImageReader
+            QImageReader.supportedImageFormats()
+        except Exception:
+            pass
         self.bus = Bus()
         self.bus.uiCall.connect(lambda fn: fn())      # 先接好：頁面建構時就丟背景工作，回來的結果才不會掉
         self.folder = ""
