@@ -464,7 +464,7 @@ def _gpu_acquire(job):
         job.gpu_wait = False
 
 
-HOLD_S = 60          # 開程式後等幾秒才自動繼續上次的工作（這段時間可以先暫停、改設定）
+HOLD_S = 180         # 開程式後等 3 分鐘才自動繼續上次的工作（這段時間可以先暫停、改設定）
 
 
 def hold_left(q) -> int:
@@ -546,7 +546,7 @@ class JobQueue:
             if st in ("queued", "paused") and Path(j.output + ".parts").exists():
                 j.message = "從中斷處繼續（已完成的部分不會重做）"
             if auto and d.get("status") in ("running", "queued"):
-                j.not_before, j.hold = time.time() + HOLD_S, True     # ⏳ 開程式先等 60 秒才自動繼續
+                j.not_before, j.hold = time.time() + HOLD_S, True     # ⏳ 開程式先等 3 分鐘才自動繼續
             self.jobs.append(j)
             self._next = max(self._next, j.id + 1)
 
@@ -734,6 +734,7 @@ class JobQueue:
         job._attempt = tok = object()                  # a let-go attempt sees a different token and stops
 
         def target():
+            core.low_thread_priority()
             try:
                 fn(job, self) if fn is M.run_auto else fn(job)
             except BaseException as e:
@@ -1675,6 +1676,7 @@ def run_video(job: Job):
         def worker(me: int):
             """Converts parts with its own decoders, stitcher and encoder: first its own run (queues[me]),
             then, when that is done, the back half of the longest other run (so both finish together)."""
+            core.low_thread_priority()
             gs = rf = rb = None
             pending = []                          # 背景收尾中的段
             last = [time.time()]

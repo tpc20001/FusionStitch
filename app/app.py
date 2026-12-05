@@ -3973,7 +3973,7 @@ class MainWindow(QMainWindow):
             core.log(f"freezewatch: {e}")
 
     def _hold_prompt(self):
-        """⏳ 開程式時有上次沒轉完的工作：倒數 60 秒才自動繼續，可以先「現在開始」或「先暫停」."""
+        """⏳ 開程式時有上次沒轉完的工作：倒數 3 分鐘才自動繼續，可以先「現在開始」或「先暫停」."""
         import jobs as jobs_mod
         q = job_queue()
         if not jobs_mod.hold_left(q):
@@ -3992,7 +3992,7 @@ class MainWindow(QMainWindow):
                 t.stop()
                 box.close()
                 return
-            box.setText(f"上次還有 {n} 支沒轉完。\n{left} 秒後自動繼續轉檔。\n\n想先改設定或不要轉，按「先暫停」（之後在轉檔佇列按繼續）。")
+            box.setText(f"上次還有 {n} 支沒轉完。\n{left // 60} 分 {left % 60:02d} 秒後自動繼續轉檔。\n\n想先改設定或不要轉，按「先暫停」（之後在轉檔佇列按繼續）。")
         t = QTimer(box)
         t.timeout.connect(tick)
         t.start(1000)

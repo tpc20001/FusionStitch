@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.80.0"
+APP_VERSION = "2.80.1"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -235,3 +235,16 @@ def place_file(src: str, dest: str, log_file: str = "job_log.txt") -> str:
         return str(c)
     raise last_err or OSError(f"無法寫入 {dest}")
 
+
+
+def low_thread_priority() -> None:
+    """轉檔用的執行緒優先權調低一級（Windows）：CPU 滿的時候作業系統先讓主程式畫面、滑鼠鍵盤，
+    主程式不會卡到按不動；沒人搶的時候轉檔速度一樣."""
+    if sys.platform != "win32" or cfg("ui_first") is False:
+        return
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.SetThreadPriority(k.GetCurrentThread(), -1)        # THREAD_PRIORITY_BELOW_NORMAL
+    except Exception:
+        pass

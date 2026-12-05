@@ -9,7 +9,8 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent   # <ROOT>ppfm.py
-NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+# 不開黑視窗＋優先權「低於一般」：CPU 滿的時候 Windows 先讓主程式畫面和你在用的程式，不會卡死；沒人搶時速度一樣
+NO_WINDOW = (0x08000000 | 0x00004000) if sys.platform == "win32" else 0
 
 
 def _find(name: str) -> str:
