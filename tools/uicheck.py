@@ -50,12 +50,17 @@ def _spy(mod, name):
             _IN[0] = True
             try:
                 f = sys._getframe(1)              # 自己走堆疊，不用 traceback（它會讀原始檔又呼叫 os.stat → 無限遞迴）
+                hit = None
                 while f is not None:
                     fn = f.f_code.co_filename
-                    if os.sep + "app" + os.sep in fn or "/app/" in fn:
-                        _MAINIO[f"{name} ← {os.path.basename(fn)}:{f.f_lineno} {f.f_code.co_name}"] += 1
+                    if "importlib" in fn or fn.startswith("<frozen") or "linecache" in fn:
+                        hit = None                # import 模組本身（開程式一次）不算
                         break
+                    if hit is None and (os.sep + "app" + os.sep in fn or "/app/" in fn) and f.f_code.co_name != "<module>":
+                        hit = f"{name} ← {os.path.basename(fn)}:{f.f_lineno} {f.f_code.co_name}"
                     f = f.f_back
+                if hit:
+                    _MAINIO[hit] += 1
             finally:
                 _IN[0] = False
         return orig(*a, **k)
