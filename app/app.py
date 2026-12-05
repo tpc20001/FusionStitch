@@ -4178,6 +4178,7 @@ class MainWindow(QMainWindow):
         q = job_queue()
         q.import_begin()
         cs = [self.clips[cid] for cid in ids]
+        folder0 = self.folder                         # 讀資訊的時候換了資料夾也不會加錯
         st = {"i": 0, "done": False, "n": 0}
 
         def warm():
@@ -4201,8 +4202,8 @@ class MainWindow(QMainWindow):
             add_chunk(0)
 
         def add_chunk(i):
-            for cid in ids[i:i + 4]:
-                if self.queue_clip(cid, preset):
+            for cid, c in zip(ids[i:i + 4], cs[i:i + 4]):
+                if self.queue_clip(cid, preset, folder=folder0, clip=c):
                     st["n"] += 1
             if i + 4 < len(ids):
                 self.statusBar().showMessage(f"📥 {label}：{min(len(ids), i + 4)}/{len(ids)}", 2000)
@@ -4249,8 +4250,13 @@ class MainWindow(QMainWindow):
             tl = media.timeline(c["front"])
             w, h = tl.width, tl.height
         else:
-            from imageio_util import imread
-            h, w = imread(c["front"][0]).shape[:2]
+            from PySide6.QtGui import QImageReader          # 只讀檔頭拿尺寸（以前整張照片讀進來）
+            sz_ = QImageReader(c["front"][0]).size()
+            if sz_.isValid() and sz_.width() > 0:
+                w, h = sz_.width(), sz_.height()
+            else:
+                from imageio_util import imread
+                h, w = imread(c["front"][0]).shape[:2]
         cal = (cfg("calibration") or {}).get(f"{w}x{h}")
         params = geo.merge_params(geo.default_params(w, h), cal) if cal else geo.default_params(w, h)
         proj = projects.get(folder, cid)
