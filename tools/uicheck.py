@@ -103,6 +103,43 @@ for name, fn in (("settings", webpc.settings), ("perf_data", webpc.perf_data), (
         errors.append(f"webpc.{name}:\n{res['e']}")
     else:
         print("api ok", name, "（逾時）" if th.is_alive() else "", flush=True)
+# 🖱 模擬轉檔把 Python 吃滿（純 Python 運算＋每「格」呼叫 pace），量主程式畫面延遲：讓路開／關各 6 秒（只列出來）
+try:
+    import core as _core
+    import freezewatch as _fw
+    import pace as _pace
+
+    def _burn(stop):
+        while not stop[0]:
+            t0 = time.perf_counter()
+            x = 0
+            while time.perf_counter() - t0 < 0.05:
+                for i in range(2000):
+                    x += i * i
+            _pace.pace()
+
+    for guard in (False, True):
+        _core.set_cfg("ui_guard", guard)
+        _pace._cache["t"] = 0.0
+        _pace._ui.update(lv=1.0, t=0.0)
+        stop = [False]
+        ths = [_th.Thread(target=_burn, args=(stop,), daemon=True) for _ in range(3)]
+        for t_ in ths:
+            t_.start()
+        lags = []
+        t_end = time.time() + 6
+        while time.time() < t_end:
+            pump(0.5)
+            lags.append(_fw.ui_lag(0.5))
+        stop[0] = True
+        for t_ in ths:
+            t_.join(2)
+        lags.sort()
+        print(f"UILAG 讓路{'開' if guard else '關'}：主程式延遲 中位 {lags[len(lags) // 2]:.0f} ms、最慢 {lags[-1]:.0f} ms、"
+              f"轉檔速度剩 {_pace._ui['lv'] * 100:.0f}%", flush=True)
+    _core.set_cfg("ui_guard", True)
+except Exception:
+    print("UILAG error\n" + traceback.format_exc(), flush=True)
 print("MAINIO 畫面執行緒碰硬碟／子程式最多的地方：", flush=True)
 for k_, v_ in _MAINIO.most_common(25):
     print(f"MAINIO {v_:5d}  {k_}", flush=True)
