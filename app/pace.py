@@ -82,9 +82,29 @@ UI_STUCK_MS = 1000        # 晚 1 秒以上：讓多一點
 _ui = {"lv": 1.0, "t": 0.0, "logged": 0.0}
 
 
+def _interactive(now: float) -> None:
+    """你正在操作 FusionStitch（它在最前面、3 秒內動過鍵盤滑鼠）：Python 換手間隔縮短成 1 ms，
+    畫面執行緒更快拿到 Python（按鈕、捲動比較跟手）；不在操作就換回原本的（自動調校的值）."""
+    try:
+        import sys
+        import app_handshake as HS
+        idle = idle_seconds()
+        on = idle is not None and idle < 3 and HS.foreground_pid() == os.getpid()
+        if on and not _ui.get("inter"):
+            _ui["inter"], _ui["si"] = True, sys.getswitchinterval()
+            sys.setswitchinterval(0.001)
+        elif not on and _ui.get("inter"):
+            _ui["inter"] = False
+            if abs(sys.getswitchinterval() - 0.001) < 1e-6:
+                sys.setswitchinterval(_ui.get("si") or 0.002)
+    except Exception:
+        pass
+
+
 def _ui_guard(now: float):
     if core.cfg("ui_guard") is False:
         return 1.0, ""
+    _interactive(now)
     try:
         import freezewatch
         lag = freezewatch.ui_lag(3.0)
