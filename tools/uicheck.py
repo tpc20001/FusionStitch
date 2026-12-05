@@ -73,7 +73,7 @@ def _spy(mod, name):
 _FAKE = Path(tempfile.mkdtemp(prefix="fs_fake_")) / "20261206"
 (_FAKE / "100GFRNT").mkdir(parents=True)
 (_FAKE / "100GBACK").mkdir(parents=True)
-for _i in range(20):
+for _i in range(200):
     (_FAKE / "100GFRNT" / f"GPFR{1000 + _i:04d}.MP4").write_bytes(b"\0" * 64)
     (_FAKE / "100GBACK" / f"GPBK{1000 + _i:04d}.MP4").write_bytes(b"\0" * 64)
 (_FAKE / "stitched").mkdir()
