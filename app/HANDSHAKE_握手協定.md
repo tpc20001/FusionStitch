@@ -1,3 +1,48 @@
+# 🤝 規則第 6 版（FusionStitch V2.82.0，2026-12-06）：主程式不准卡、你在用電腦時不能卡
+
+> **給 SortCut、ComfyRemote、TikLive 和之後要對接的每個程式（以及幫它們寫程式的 AI）**：
+> 1. 用這包的 `app/app_handshake.py` **整份覆蓋**（`RULES = 6`）。沒覆蓋的舊版也會自動照第 6 版算（lib 資料夾），但 `fg` 要新檔才會寫。
+> 2. 照下面「每個程式都要做到的 5 條」改自己的程式——這是使用者 2026-12-06 定的硬規則：**主程式畫面不准卡**。
+
+## A. 第 6 版規則（decide_with 已經算好，不用自己寫）
+| 狀況 | 做重工作的程式（want ≥ 2）要怎樣 |
+|---|---|
+| 有參與程式的畫面慢了：它報的 `ui_lag_ms` ≥ 300 | 先讓到 **60%** |
+| 有參與程式的畫面卡了：`ui_lag_ms` ≥ 1000 | 先讓到 **40%** |
+| 你正在用電腦（idle_min 內動過鍵盤滑鼠），最前面的視窗是**別的**參與程式（它的 `fg` = true） | 在原本分到的之外**多留 `fg_reserve`%（預設 15）**給它 |
+| 最前面是自己 | 不用多留（使用者在看你） |
+
+- 狀態檔新欄位：`fg`（這份檔自己判斷：前景視窗的 pid 是不是自己；子程式的視窗可以在 `state()['ui_pids']` 報）、`ui_lag_ms`（自己報，見 B-3）。
+- `policy.json` 新欄位：`fg_reserve`（15）、`ui_guard`（true；false＝第 6 版的讓路全關）。
+- 降：馬上；升：慢慢升（跟以前一樣）。
+
+## B. 每個程式都要做到的 5 條（寫程式的規矩）
+1. **畫面執行緒（UI thread）只做畫面**：不碰硬碟、網路磁碟、ffprobe／subprocess、資料庫、大檔 JSON；
+   不 `join()`、不等鎖、不 `time.sleep`。這些全部丟背景執行緒，做完再用訊號／計時器回畫面。
+   - 網路磁碟（P:、O:、NAS）睡著時 `os.path.exists` 一次可能 20 秒以上，**一定**要在背景問。
+   - 存設定／存佇列（尤其有 `fsync`）也在背景存；一次加很多筆時合併成一次存。
+   - 大量加入（例：一次 80 支）：先在背景把資料讀好，再在畫面執行緒每次加幾筆、中間讓畫面喘口氣；**全部加完才開始做重工作**。
+2. **優先權分三層（Windows）**：
+   - 畫面執行緒 `SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL)`（+1）。
+   - 重工作的執行緒 `THREAD_PRIORITY_BELOW_NORMAL`（-1）。**不要**把整個程式 `SetPriorityClass` 降低（畫面會一起變慢）。
+   - 重工作開的子程式（FFmpeg 等）：`creationflags = CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS`（0x08000000 | 0x00004000），
+     硬碟 I/O 低優先（psutil：`p.ionice(psutil.IOPRIO_LOW)`）、記憶體低優先（`SetProcessInformation(ProcessMemoryPriority, MEMORY_PRIORITY_LOW)`）。
+     沒人搶的時候這些都一樣全速，只有使用者在用時才讓。
+3. **量自己的畫面延遲，報 `ui_lag_ms`**：畫面執行緒放一個 100 ms 的計時器（Qt：`QTimer` + `Qt.PreciseTimer`），
+   每次觸發時算「實際間隔 − 100 ms」；`ui_lag_ms` ＝ 最近 3 秒最大的那個（現在正卡著的話＝已經卡多久）。在 `state()` 回傳。
+   Python 參考：FusionStitch `app/freezewatch.py` 的 `_beat()`、`ui_lag()`。
+4. **自己也要讓**：自己的 `ui_lag_ms` ≥ 250 → 自己的重工作先降（FusionStitch：降到 35%，順了每秒 +5%）。
+   Python 的程式（GIL）尤其要做：重工作佔住 Python 時，畫面執行緒拿不到。參考 FusionStitch `app/pace.py` 的 `_ui_guard()`。
+5. **卡住要留紀錄**：背景執行緒每 0.25 秒看畫面心跳，> 0.5 秒沒跳就記下畫面執行緒當下在哪一行（累計，定時寫 LOG）；
+   > 4 秒寫完整堆疊。參考 FusionStitch `app/freezewatch.py`。沒有紀錄就不知道要修哪裡。
+
+## C. 怎麼驗證有對接好
+- `%LOCALAPPDATA%\AppHandshake\<你的程式>.json` 裡有 `fg`、`ui_lag_ms`、`rules: 6`。
+- 把你的程式切到最前面、動滑鼠：FusionStitch 的 Lv 面板會寫「你正在用 XX，多留 15% 給它」。
+- 讓你的畫面故意卡 1 秒：FusionStitch 2 秒內會寫「XX 畫面卡了，先讓」。
+
+---
+
 # 🤝 規則第 5 版（FusionStitch V2.25.0）：不浪費
 
 > 給 SortCut、ComfyRemote：用這包的 `app/app_handshake.py` 整份覆蓋（已經用第 3、4 版的會自動照第 5 版）。

@@ -96,7 +96,12 @@ def state() -> dict:
     if prog != _g.get("prog"):
         _g["prog"] = prog
         _g["prog_t"] = now
-    return {"on": core.cfg("hs_on") is not False, "want": want, "prog": prog, "prog_t": _g.get("prog_t", now) if (run or wait) else now,
+    try:                                    # 🖱 第 6 版握手：自己畫面延遲（給別的程式看：這邊卡了它們會先讓）
+        import freezewatch
+        ui_lag = round(freezewatch.ui_lag(3.0))
+    except Exception:
+        ui_lag = None
+    return {"ui_lag_ms": ui_lag, "on": core.cfg("hs_on") is not False, "want": want, "prog": prog, "prog_t": _g.get("prog_t", now) if (run or wait) else now,
             "prio": int(core.cfg("hs_prio") if core.cfg("hs_prio") is not None else 5), "what": what,
             "use": {"cpu": _cpu(), "gpu": 0, "nvenc": len(enc), "disks": [],
                     "busy": 100 if enc else (30 if run else 0)}, "max": {"nvenc": 8}}

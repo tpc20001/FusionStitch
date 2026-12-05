@@ -37,6 +37,14 @@
     它沒報進度的話，看整張顯示卡的使用率（nvidia-smi）：剛開始 2 分鐘先讓（載模型），之後 stall_min 分鐘顯示卡都 < 25% → 當作卡住。
     卡住的會寫進每個程式狀態檔的 saw_stalled（ComfyRemote 看到可以自己決定：跳過、重送、重開 ComfyUI）。
 
+規則第 6 版（2026-12-06 使用者：「主程式不准卡；我在用電腦時不能卡」）：
+  * 每個程式的狀態檔自動多寫 fg（這個程式的視窗是不是在最前面：使用者正在用它；這份檔自己判斷，程式不用改）。
+  * 狀態檔可以多寫 ui_lag_ms（自己畫面執行緒最近 3 秒最慢晚了幾毫秒；量法看 HANDSHAKE_握手協定.md）。
+  * 🖱 有人的畫面卡了（ui_lag_ms ≥ 300）→ 其他在做重工作的先讓到 60%（≥ 1000 → 40%），它順了再放回。
+  * 🖥 使用者正在用（鍵盤滑鼠 idle_min 內動過）而且最前面是「別的」參與程式 → 這邊多留 fg_reserve %（預設 15）給它。
+  * 給每個程式的規矩（不是 decide 算的，是寫程式要照做的）：重工作的執行緒／子程式優先權「低於一般」、
+    硬碟 I/O 低優先；畫面執行緒不碰硬碟、網路、不等別的執行緒。
+
 規則第 5 版（不浪費）：
   * 照分配分（split）時，對方的狀態檔 use.busy（0～100：它實際用掉分到的幾 %）連續 60 秒都 < 60 →
     這邊可以借它沒用到的 80%；它 busy 一回到 60 以上馬上還（下一輪就照原本分）。沒報 use.busy 的不借。
@@ -50,7 +58,7 @@ import time
 from pathlib import Path
 
 PROTO = 'apphs/1'
-RULES = 5              # 規則版本：改 decide 的規則就加 1（越大越新）
+RULES = 6              # 規則版本：改 decide 的規則就加 1（越大越新）
 EVERY = 2.0            # 幾秒寫一次
 STALE = 10.0           # 幾秒沒更新算不在
 LOSE_CPU = 20.0        # 讓路的那邊：重工作最多用整台 CPU 的 %
@@ -59,8 +67,10 @@ WANT_TXT = {0: '閒著', 1: '背景小工作', 2: '在做重工作', 3: '使用�
 APPS = ['FusionStitch', 'SortCut', 'ComfyRemote', 'TikLive']      # 勾選「這台電腦有誰參與」用的清單
 POLICY_RV = 4          # policy.json 的版本：舊版存的 reserve／idle 這類預設值換成第 3 版的
 POLICY_DEFAULT = {'share': {}, 'reserve': 10, 'idle_min': 2, 'reserve_on': True, 'reserve_when': 'active', 'stall_min': 4,
-                  'members': None, 'boss': ['ComfyRemote'], 'boss_cap': 80, 'others_cap': 5}
-_PKEYS = ('share', 'reserve', 'idle_min', 'reserve_on', 'reserve_when', 'members', 'boss', 'boss_cap', 'others_cap', 'stall_min')
+                  'members': None, 'boss': ['ComfyRemote'], 'boss_cap': 80, 'others_cap': 5, 'fg_reserve': 15, 'ui_guard': True}
+_PKEYS = ('share', 'reserve', 'idle_min', 'reserve_on', 'reserve_when', 'members', 'boss', 'boss_cap', 'others_cap', 'stall_min',
+          'fg_reserve', 'ui_guard')
+UI_SLOW_MS, UI_STUCK_MS = 300, 1000     # 🖱 第 6 版：別人的畫面晚這麼多就讓
 
 
 def folder():
@@ -106,6 +116,17 @@ def idle_seconds():
     except Exception: return None
 
 
+def foreground_pid():
+    """最前面那個視窗是哪個程式（pid）；不是 Windows → None."""
+    if os.name != 'nt': return None
+    try:
+        import ctypes
+        u = ctypes.windll.user32; h = u.GetForegroundWindow()
+        if not h: return None
+        pid = ctypes.c_ulong(0); u.GetWindowThreadProcessId(h, ctypes.byref(pid)); return int(pid.value) or None
+    except Exception: return None
+
+
 # ---------------------------------------------------------------- ⚖ 共用設定（拉桿）
 def policy():
     """AppHandshake\\policy.json：{'share': {app: %}, 'reserve': %, 'idle_min': 分, 'reserve_on': bool, 't', 'by'}."""
@@ -132,6 +153,9 @@ def policy():
     except Exception: P['boss_cap'] = 80
     try: P['others_cap'] = max(1, min(50, float(P.get('others_cap') if P.get('others_cap') is not None else 5)))
     except Exception: P['others_cap'] = 5
+    try: P['fg_reserve'] = max(0, min(50, float(P.get('fg_reserve') if P.get('fg_reserve') is not None else 15)))
+    except Exception: P['fg_reserve'] = 15
+    P['ui_guard'] = P.get('ui_guard') is not False
     return P
 
 
@@ -243,7 +267,23 @@ def decide_with(me, P, pol=None, idle=None):
             'user_active': bool(active), 'budget': round(budget, 1), 'share': None, 'members': pol.get('members'), 'peer': '', 'stalled': stalled}
     sw = ''.join(f'（{s_["name"]} {s_["why"]}，不讓了）' for s_ in stalled)
 
+    # 🖱 第 6 版：別人的畫面卡了 → 先讓；使用者正在用別的參與程式 → 多留 fg_reserve
+    ui_cap, ui_why = None, ''
+    if pol.get('ui_guard', True):
+        lag_p = [(float(p.get('ui_lag_ms') or 0), p) for p in Q if p.get('ui_lag_ms') is not None]
+        if lag_p:
+            lg, lp = max(lag_p, key=lambda x: x[0])
+            if lg >= UI_STUCK_MS: ui_cap, ui_why = 40.0, f'（{nm_(lp)} 畫面卡了 {lg / 1000:.1f} 秒，先讓）'
+            elif lg >= UI_SLOW_MS: ui_cap, ui_why = 60.0, f'（{nm_(lp)} 畫面慢了 {lg:.0f} ms，先讓）'
+    fg_other = [p for p in Q if p.get('fg')] if active else []
+    if fg_other and not me.get('fg') and float(pol.get('fg_reserve') or 0) > 0:
+        c2 = budget - float(pol['fg_reserve'])
+        if ui_cap is None or c2 < ui_cap:
+            ui_cap, ui_why = c2, f'（你正在用 {nm_(fg_other[0])}，多留 {pol["fg_reserve"]:.0f}% 給它）'
+
     def out(mode, cap, why, **kw):
+        if ui_cap is not None and int(me.get('want') or 0) >= 2 and mode != 'yield' and (cap is None or cap > ui_cap):
+            cap, why = ui_cap, why + ui_why
         d = {**base, 'mode': mode, 'why': why + sw, **kw}
         if cap is not None and cap < 99.9:
             d['cpu_cap'] = round(cap, 1); d['nvenc_cap'] = max(1, int(round(mx_nv * cap / 100.0)))
@@ -360,7 +400,8 @@ class Handshake:
                 'host': os.environ.get('COMPUTERNAME', ''), 't': time.time(), 'on': S.get('on', True) is not False,
                 'want': max(0, min(3, int(S.get('want') or 0))), 'prio': max(0, min(10, int(S.get('prio') if S.get('prio') is not None else 5))),
                 'what': str(S.get('what') or '')[:120], 'use': dict(S.get('use') or {}), 'max': dict(S.get('max') or {}),
-                **{k: S[k] for k in ('prog', 'prog_t', 'stuck') if S.get(k) is not None},
+                **{k: S[k] for k in ('prog', 'prog_t', 'stuck', 'ui_lag_ms') if S.get(k) is not None},
+                'fg': foreground_pid() in (os.getpid(), *[int(x) for x in (S.get('ui_pids') or [])]),
                 'rules': int(getattr(m, 'RULES', RULES)) if m else RULES, 'rules_own': RULES,
                 **({'mode': (_d := self.decide()).get('mode'), 'lv': _d.get('level'), 'cap': _d.get('cpu_cap')} if self.me else {'mode': 'alone'}),
                 'saw_stalled': [x.get('app') for x in ((self.decide().get('stalled') or []) if self.me else [])]}
