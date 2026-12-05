@@ -63,6 +63,46 @@ def _gpu_low(pid: int | None = None) -> bool:
         return False
 
 
+_ECO: dict = {}          # pid → 現在是不是省電模式
+
+
+def _eco(pid: int, on: bool) -> bool:
+    """Windows 11「效率模式」（EcoQoS）：這個程式排到省電核心（i9 筆電的 E 核）、不搶你在用的 P 核.
+    你在用電腦才開；沒人用就關（全速）."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PTS(ctypes.Structure):
+            _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x0200, False, pid)            # PROCESS_SET_INFORMATION
+        if not h:
+            return False
+        try:
+            st = PTS(1, 1, 1 if on else 0)               # PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+            return bool(k.SetProcessInformation(ctypes.c_void_p(h), 4, ctypes.byref(st), ctypes.sizeof(st)))
+        finally:
+            k.CloseHandle(ctypes.c_void_p(h))
+    except Exception:
+        return False
+
+
+def _user_active() -> bool:
+    try:
+        import pace
+        st = pace._cache.get("state") or {}
+        if st:
+            return bool(st.get("active"))
+        idle = pace.idle_seconds()
+        return idle is not None and idle < 120
+    except Exception:
+        return False
+
+
 def _tick() -> None:
     import psutil
     me = psutil.Process()
@@ -84,6 +124,17 @@ def _tick() -> None:
         except Exception:
             pass
     _S["done"] &= alive
+    if core.cfg("eco_when_active") is not False:      # 你在用電腦：FFmpeg 排到省電核心；沒在用：全速
+        want = _user_active()
+        for ch in core.children():
+            try:
+                if ch.pid in alive and _ECO.get(ch.pid) != want and ch.name().lower().startswith("ffmpeg"):
+                    if _eco(ch.pid, want) or not want:
+                        _ECO[ch.pid] = want
+            except Exception:
+                pass
+    for pid in [p for p in _ECO if p not in alive]:
+        _ECO.pop(pid, None)
 
 
 def start() -> None:

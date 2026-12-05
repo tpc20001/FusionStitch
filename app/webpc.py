@@ -839,6 +839,8 @@ def _schema():
              "hint": "沒人搶的時候速度一樣；改了下一支轉檔開始生效"},
             {"key": "gpu_low", "label": "顯示卡也排在你在用的程式後面", "type": "bool",
              "hint": "看影片、用別的程式時桌面不卡；改了要重開程式"},
+            {"key": "eco_when_active", "label": "你在用電腦時，FFmpeg 用省電核心（效率模式）", "type": "bool",
+             "hint": "i9 筆電這種有大小核的：你在用時 FFmpeg 排到小核，大核留給你；沒在用時全速"},
         ]},
         {"group": "全自動處理", "items": [
             {"key": "auto_preset", "label": "全自動處理用的預設", "type": "select", "options": presets},
