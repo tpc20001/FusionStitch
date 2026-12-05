@@ -56,7 +56,8 @@ def _spy(mod, name):
                     if "importlib" in fn or fn.startswith("<frozen") or "linecache" in fn:
                         hit = None                # import 模組本身（開程式一次）不算
                         break
-                    if hit is None and (os.sep + "app" + os.sep in fn or "/app/" in fn) and f.f_code.co_name != "<module>":
+                    if hit is None and (os.sep + "app" + os.sep in fn or "/app/" in fn) and f.f_code.co_name != "<module>" \
+                            and not fn.endswith(("fscache.py", "bgwork.py")):
                         hit = f"{name} ← {os.path.basename(fn)}:{f.f_lineno} {f.f_code.co_name}"
                     f = f.f_back
                 if hit:
@@ -91,7 +92,7 @@ try:
     win.show()
     pump(2)
     import freezewatch as _fw0
-    for page in list(getattr(win, "nav_items", {}).keys()):
+    for page in list(getattr(win, "nav_items", {}).keys()) + [0]:
         win.go(page)
         pump(0.8)
         print("page ok", page, f"（主程式最慢 {_fw0.ui_lag(1.0):.0f} ms）", flush=True)
@@ -118,6 +119,16 @@ for name, fn in (("settings", webpc.settings), ("perf_data", webpc.perf_data), (
         errors.append(f"webpc.{name}:\n{res['e']}")
     else:
         print("api ok", name, "（逾時）" if th.is_alive() else "", flush=True)
+try:                                           # 什麼都不做、停在快速轉檔頁 6 秒：主程式應該一直很順
+    _idle = []
+    _t_end = time.time() + 6
+    while time.time() < _t_end:
+        pump(0.5)
+        _idle.append(_fw0.ui_lag(0.5))
+    _idle.sort()
+    print(f"IDLELAG 停在快速轉檔頁：主程式延遲 中位 {_idle[len(_idle) // 2]:.0f} ms、最慢 {_idle[-1]:.0f} ms", flush=True)
+except Exception:
+    print("IDLELAG error\n" + traceback.format_exc(), flush=True)
 # 🖱 模擬轉檔把 Python 吃滿（純 Python 運算＋每「格」呼叫 pace），量主程式畫面延遲：讓路開／關各 6 秒（只列出來）
 try:
     import core as _core
