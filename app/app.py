@@ -4909,6 +4909,11 @@ class MainWindow(QMainWindow):
     def hot_reload(self, backup=None, announce=None, pkg_path=None):
         """Load the new code as fresh modules and hand everything live to a new window."""
         import importlib
+        try:                                         # 換版要 1～2 秒：先讓畫面顯示「熱更新中」，不會以為當掉了
+            self.statusBar().showMessage("🆙 熱更新中…（轉檔不中斷，1～2 秒）", 5000)
+            self.statusBar().repaint()                   # 只重畫狀態列（不處理別的事件，避免換版途中又觸發別的動作）
+        except Exception:
+            pass
         state = self.export_state()
         state["announce"] = announce
         set_cfg("window_geometry", bytes(self.saveGeometry().toHex()).decode())
