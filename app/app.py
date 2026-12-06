@@ -3405,6 +3405,11 @@ class SettingsPage(QWidget):
             cb_.setChecked(cfg(key_) is not False)
             cb_.toggled.connect(lambda v, k=key_: set_cfg(k, bool(v)))
             f.addRow("", cb_)
+        ar_ = QSpinBox(); ar_.setRange(0, 60); ar_.setSuffix(" 分鐘"); ar_.setSpecialValueText("不要自動重開")
+        ar_.setValue(int(cfg("auto_restart_min") if cfg("auto_restart_min") is not None else 5))
+        ar_.setToolTip("主程式畫面整個卡住（按不動）超過這麼久：自動存佇列、重新開程式，轉到一半的從中斷處繼續；半小時內最多一次")
+        ar_.valueChanged.connect(lambda v: set_cfg("auto_restart_min", int(v)))
+        f.addRow("整個卡住自動重開", ar_)
         l.addWidget(g)
 
         g = QGroupBox("☁ LOG 自動上傳到我的 GitHub 私人倉庫（給 Claude 直接看，不用每次手動匯出）")
