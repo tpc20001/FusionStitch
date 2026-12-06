@@ -4360,7 +4360,11 @@ class MainWindow(QMainWindow):
     # ---- clips & jobs
     def out_files(self, folder: Path):
         now = time.time()
-        if self._out_cache[1] == str(folder) and now - self._out_cache[0] < 3:
+        try:                                       # 💽 有在轉才 3 秒重讀一次；閒著 15 秒（素材庫開著時不要一直叫醒網路磁碟）
+            ttl = 3 if any(j.status == "running" for j in job_queue().jobs) else 15
+        except Exception:
+            ttl = 3
+        if self._out_cache[1] == str(folder) and now - self._out_cache[0] < ttl:
             return self._out_cache[2]
         import bgwork
         if bgwork.on_ui():                   # 畫面執行緒：先用上次的清單（換資料夾時先當空的），背景重讀
