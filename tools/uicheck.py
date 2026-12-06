@@ -184,6 +184,19 @@ try:                                           # 佇列頁：300 支（完成／
         win.grab().save(str(ROOT / "shots" / "queue.png"))
     except Exception:
         pass
+    try:                                       # 進度條真的有畫出來：佇列表格裡要看得到進度條的藍色（完成的列是滿格）
+        _img = win.queue_page.table.viewport().grab().toImage()
+        _blue = 0
+        for _y in range(0, _img.height(), 3):
+            for _x in range(0, _img.width(), 3):
+                _c = _img.pixelColor(_x, _y)
+                if abs(_c.red() - 0x2b) < 12 and abs(_c.green() - 0x8a) < 12 and abs(_c.blue() - 0xd8) < 12:
+                    _blue += 1
+        print(f"QUEUEBAR 佇列頁進度條藍色點數 {_blue}（取樣）", flush=True)
+        if _blue == 0:
+            errors.append("佇列頁的進度條沒有畫出來（一個藍色點都沒有）")
+    except Exception:
+        print("QUEUEBAR error\n" + traceback.format_exc(), flush=True)
     with _q.lock:
         _q.jobs[:] = [x for x in _q.jobs if x.id < 900000]
     win.queue_page.refresh()
