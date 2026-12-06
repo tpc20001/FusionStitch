@@ -170,6 +170,9 @@ jobs:
         run: python tools/make_release.py --dist work/dist/FusionStitch --out out --repo "${{ steps.r.outputs.repo }}" --ffmpeg work/ffmpeg
       - uses: actions/upload-artifact@v4
         with: { name: 'FusionStitch-V${{ steps.v.outputs.ver }}', path: out/ }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'shots-V${{ steps.v.outputs.ver }}', path: shots/, if-no-files-found: ignore }
       - name: 放到 Releases
         if: github.ref == 'refs/heads/main' && steps.e.outputs.exists == '0'
         shell: bash

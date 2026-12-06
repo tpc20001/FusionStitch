@@ -178,6 +178,12 @@ try:                                           # 佇列頁：300 支（完成／
         _t = time.perf_counter(); win.queue_page.refresh(); _ts.append((time.perf_counter() - _t) * 1000)
     _ts.sort()
     print(f"QUEUEPAGE 380 列：重畫一次 {_t1:.0f} ms；每加一支後重畫 中位 {_ts[len(_ts) // 2]:.0f} ms、最慢 {_ts[-1]:.0f} ms", flush=True)
+    try:                                       # 📸 截一張佇列頁（雲端打包的 Artifacts 下載得到，看畫面有沒有怪）
+        os.makedirs(ROOT / "shots", exist_ok=True)
+        win.queue_page.refresh(); pump(0.3)
+        win.grab().save(str(ROOT / "shots" / "queue.png"))
+    except Exception:
+        pass
     with _q.lock:
         _q.jobs[:] = [x for x in _q.jobs if x.id < 900000]
     win.queue_page.refresh()
