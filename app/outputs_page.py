@@ -256,8 +256,18 @@ class OutputsPage(QWidget):
             n = 0
         else:                                    # 數新成品要讀成品資料夾（可能是網路磁碟）：背景算，這次先用上次的數字
             n = getattr(self, "_new_n", 0)
-            import bgwork
-            bgwork.later(("outs_new", id(self)), lambda: setattr(self, "_new_n", self.new_count()))
+            # 💽 只有「有轉完新的」或隔 5 分鐘才去數（以前每 15 秒就去列一次成品資料夾：網路磁碟／硬碟一直被叫醒、不能休眠）
+            try:
+                from PySide6.QtWidgets import QApplication as _QA
+                q = getattr(_QA.instance(), "_fs_queue", None)
+                sig = sum(1 for j in q.jobs if j.status == "done") if q is not None else None
+            except Exception:
+                sig = None
+            now = time.time()
+            if sig != getattr(self, "_badge_sig", -1) or now - getattr(self, "_badge_t", 0) > 300:
+                self._badge_sig, self._badge_t = sig, now
+                import bgwork
+                bgwork.later(("outs_new", id(self)), lambda: setattr(self, "_new_n", self.new_count()))
         it.setData(Qt.UserRole + 4, n if n else None)
         if self.isVisible():
             for i in range(self.list.count()):
