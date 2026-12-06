@@ -4098,6 +4098,7 @@ class MainWindow(QMainWindow):
             gcmain.start(QApplication.instance())
         except Exception as e:
             core.log(f"gcmain: {e}")
+        _t_pre = time.perf_counter()
         import importlib as _il              # 🛟 背景執行緒會用到的模組先在畫面執行緒載好：PySide6 的 import 掛勾
         for _m in ("bgwork", "fscache", "disks", "staging", "hsbridge", "app_handshake", "pace", "freezewatch", "prio",
                    "perfprobe", "cloudlog", "srcrec", "donefolder", "donemark", "colortag", "framepair", "history",
@@ -4107,6 +4108,7 @@ class MainWindow(QMainWindow):
                 _il.import_module(_m)
             except Exception:
                 pass
+        self._t_preimport = (time.perf_counter() - _t_pre) * 1000
         try:                                 # 🛟 圖片解碼外掛（JPEG/PNG）先在畫面執行緒載好：背景執行緒同時第一次載入可能讓程式整個掛掉
             from PySide6.QtGui import QImageReader
             QImageReader.supportedImageFormats()
@@ -4157,7 +4159,8 @@ class MainWindow(QMainWindow):
         import quick_page
         self.quick_page = _mk("快速轉檔", lambda: quick_page.QuickPage(self))
         self.PAGE_QUICK = PAGE_QUICK
-        core.log("⏱ 建頁面（ms）：" + "、".join(f"{k} {v:.0f}" for k, v in sorted(_pt.items(), key=lambda x: -x[1])))
+        core.log("⏱ 建頁面（ms）：" + "、".join(f"{k} {v:.0f}" for k, v in sorted(_pt.items(), key=lambda x: -x[1]))
+                 + f"｜先載模組 {getattr(self, '_t_preimport', 0):.0f}")
         for w in (self.library, self.editor, self.queue_page, self.perf_page, self.settings_page,
                   self.update_page, self.changelog, self.log_page, self.help_page, self.outputs_page, self.quick_page):
             self.stack.addWidget(w)
