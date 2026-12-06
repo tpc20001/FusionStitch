@@ -812,8 +812,14 @@ class LibraryPage(QWidget):
         est_txt, est = "", 0.0
         if c["kind"] == "video" and meta.get("duration"):
             try:
-                pkey = cfg("auto_preset") or "youtube"
-                preset = jobs.all_presets().get(pkey, jobs.PRESETS["youtube"])
+                ctx_ = getattr(self, "_rs_ctx", None)
+                if ctx_ is not None and "preset" in ctx_:
+                    preset = ctx_["preset"]               # refresh_status 算好一次（以前每一列都重組一次全部預設）
+                else:
+                    pkey = cfg("auto_preset") or "youtube"
+                    preset = jobs.all_presets().get(pkey, jobs.PRESETS["youtube"])
+                    if ctx_ is not None:
+                        ctx_["preset"] = preset
                 w = int(preset.get("width") or min(5376, preset.get("max_width") or 5376))
                 est = jobs.estimate_bytes(preset, w, w // 2, float(meta.get("fps") or 29.97), float(meta["duration"]))
                 est_txt = f"≈ {fmt_bytes(est)}"
