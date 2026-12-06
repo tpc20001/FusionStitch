@@ -73,6 +73,7 @@ jobs:
             Write-Host ("UICHECK 第二次結束碼 {0} (0x{1:X8})" -f $LASTEXITCODE, $LASTEXITCODE)
           }
           if (-not (Select-String -Path uicheck.txt -Pattern "UICHECK OK" -SimpleMatch -Quiet)) { throw "電腦版介面開不起來" }
+          if (Select-String -Path uicheck.txt -Pattern "Error calling Python override" -SimpleMatch -Quiet) { throw "畫面元件的 Python 程式出錯（看上面的 Traceback）" }
           $global:LASTEXITCODE = 0
           Remove-Item -Recurse -Force tools/ffmpeg
       - name: 打包 EXE（外殼）
