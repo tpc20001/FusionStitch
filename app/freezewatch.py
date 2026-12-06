@@ -259,4 +259,11 @@ def stuck_info() -> dict:
         w = _where(st["main"])
     except Exception:
         w = ""
-    return {"sec": round(d), "where": w}
+    try:                                               # 幾秒後會自動重開（0＝不會）
+        import sys
+        lim = float(core.cfg("auto_restart_min") if core.cfg("auto_restart_min") is not None else 5) * 60
+        auto = max(0, round(lim - d)) if lim > 0 and getattr(sys, "frozen", False) and \
+            time.time() - float(core.cfg("last_auto_restart") or 0) >= 1800 else None
+    except Exception:
+        auto = None
+    return {"sec": round(d), "where": w, "auto_in": auto}
