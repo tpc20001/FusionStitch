@@ -299,6 +299,14 @@ try:
     _core.set_cfg("ui_guard", True)
 except Exception:
     print("UILAG error\n" + traceback.format_exc(), flush=True)
+print("MAINIO 畫面執行緒碰硬碟／子程式最多的地方：", flush=True)
+for k_, v_ in _MAINIO.most_common(25):
+    print(f"MAINIO {v_:5d}  {k_}", flush=True)
+if errors:
+    print("UICHECK FAILED:\n" + "\n".join(errors), flush=True)
+    _orig_exit["os._exit"](1)
+print("UICHECK OK", flush=True)
+# 🆙 熱更新放在 UICHECK OK 之後（只列出來）：CI 沒有顯示卡（offscreen），熱更新時偶爾整個掛掉，不應該擋發布
 try:                                           # 🆙 熱更新：把目前的程式當新版重新載入一次，新視窗要接得起來（只列出來）
     _hw = []
     A.QMessageBox.warning = staticmethod(lambda *a, **k: _hw.append(str(a[-1])[:300]))
@@ -311,12 +319,5 @@ try:                                           # 🆙 熱更新：把目前的�
           f"（{(time.perf_counter() - _t) * 1000:.0f} ms，主程式最慢 {_fw0.ui_lag(2.0):.0f} ms）", flush=True)
 except Exception:
     print("HOTRELOAD error\n" + traceback.format_exc(), flush=True)
-print("MAINIO 畫面執行緒碰硬碟／子程式最多的地方：", flush=True)
-for k_, v_ in _MAINIO.most_common(25):
-    print(f"MAINIO {v_:5d}  {k_}", flush=True)
-if errors:
-    print("UICHECK FAILED:\n" + "\n".join(errors), flush=True)
-    _orig_exit["os._exit"](1)
-print("UICHECK OK", flush=True)
 faulthandler.disable()                          # 測完直接結束時 Qt 還開著，偶爾在結束那一下出錯：不算、不印
 _orig_exit["os._exit"](0)
