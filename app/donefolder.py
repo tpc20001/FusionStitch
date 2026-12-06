@@ -272,12 +272,14 @@ def run_once() -> list:
     seen = _S.setdefault("seen", {})
     now = time.time()
     for t in tops.values():
-        if os.path.basename(t).endswith(SUFFIX) or not os.path.isdir(t):
+        if os.path.basename(t).endswith(SUFFIX):
             continue
-        # 這個資料夾的工作狀態跟上次一樣、10 分鐘內查過 → 不用再整個資料夾掃一次（網路磁碟上很慢）
+        # 這個資料夾的工作狀態跟上次一樣、10 分鐘內查過 → 連「在不在」都不問（💽 不要每分鐘叫醒網路磁碟／硬碟）
         sig = tuple(sorted((j.id, j.status) for j in js if _under(j.clip.get("folder") or "", t)))
         last = seen.get(t)
         if last and last[0] == sig and now - last[1] < 600:
+            continue
+        if not os.path.isdir(t):
             continue
         seen[t] = (sig, now)
         ok, why = check(t, js)

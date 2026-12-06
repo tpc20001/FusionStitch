@@ -183,6 +183,9 @@ def startup(q) -> None:
             backfill(list(getattr(q, "jobs", []) or []))
         except Exception as e:
             core.log(f"srcrec backfill: {e}")
+        if time.time() - float(core.cfg("srcrec_learn_t") or 0) < 86400:
+            return                          # 💽 掃最近用過的素材資料夾（網路磁碟上幾百個資料夾）一天做一次就好：不是每次開程式／熱更新都掃
+        core.set_cfg("srcrec_learn_t", time.time())
         try:
             import clips as clips_mod
             import donemark
