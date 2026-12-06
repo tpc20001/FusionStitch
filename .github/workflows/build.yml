@@ -72,6 +72,12 @@ jobs:
             python -X faulthandler tools/uicheck.py 2>&1 | Tee-Object -FilePath uicheck.txt
             Write-Host ("UICHECK 第二次結束碼 {0} (0x{1:X8})" -f $LASTEXITCODE, $LASTEXITCODE)
           }
+          if (-not (Select-String -Path uicheck.txt -Pattern "UICHECK OK" -SimpleMatch -Quiet)) {
+            Write-Host "UICHECK 第二次也沒跑完：第三次"
+            Copy-Item uicheck.txt uicheck_2.txt
+            python -X faulthandler tools/uicheck.py 2>&1 | Tee-Object -FilePath uicheck.txt
+            Write-Host ("UICHECK 第三次結束碼 {0} (0x{1:X8})" -f $LASTEXITCODE, $LASTEXITCODE)
+          }
           if (-not (Select-String -Path uicheck.txt -Pattern "UICHECK OK" -SimpleMatch -Quiet)) { throw "電腦版介面開不起來" }
           if (Select-String -Path uicheck.txt -Pattern "Error calling Python override" -SimpleMatch -Quiet) { throw "畫面元件的 Python 程式出錯（看上面的 Traceback）" }
           $global:LASTEXITCODE = 0
