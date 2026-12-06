@@ -118,7 +118,10 @@ _core0.set_cfg("last_folder", str(_FAKE))
 _SLOW = [False]
 import builtins as _bi  # noqa: E402
 import io as _io  # noqa: E402
-for _m, _n in ((os, "stat"), (os, "listdir"), (os, "scandir"), (_sp, "Popen"), (_sp, "run"), (_bi, "open"), (_io, "open")):
+_SPIES = [(os, "stat"), (os, "listdir"), (os, "scandir"), (_sp, "Popen"), (_sp, "run")]
+if not os.environ.get("FS_NOSPY_OPEN"):        # （FS_NOSPY_OPEN=1：不攔 open，用來比對偶發掛掉跟這個有沒有關係）
+    _SPIES += [(_bi, "open"), (_io, "open")]
+for _m, _n in _SPIES:
     _spy(_m, _n)
 try:
     import app as A
