@@ -354,10 +354,17 @@ class QuickPage(QWidget):
             finally:
                 st["done"] = True
         threading.Thread(target=bg, daemon=True, name="plan-folders").start()
-        while not st["done"]:                           # （畫面照常動：每 0.1 秒處理一次畫面事件）
-            self.b_multi.setText("讀取中… " + st["txt"])
-            QApplication.processEvents()
-            time.sleep(0.1)
+
+        def poll():                                     # 🖱 用計時器等背景讀完（以前是迴圈 sleep＋processEvents，畫面一頓一頓的）
+            if not st["done"]:
+                self.b_multi.setText("讀取中… " + st["txt"])
+                QTimer.singleShot(100, poll)
+                return
+            self._queue_multi_done(sel, preset, st)
+        QTimer.singleShot(100, poll)
+
+    def _queue_multi_done(self, sel, preset, st):
+        from PySide6.QtWidgets import QMessageBox
         try:                                            # 2) 加入佇列（掃描、判斷、資訊都在背景做好了，很快）
             res = self.main.queue_planned(st["plan"] or {}, preset)
         finally:
