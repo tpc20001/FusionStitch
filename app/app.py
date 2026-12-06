@@ -5161,6 +5161,12 @@ def main(launcher_info: dict | None = None):
                  f"到畫面可以操作 {time.time() - t0:.1f} 秒")
     QTimer.singleShot(0, _startup_report)
     _announce_new_version(win)
+    try:                                    # 🔄 上次是主程式卡住後自動重開的：告訴使用者（10 分鐘內）
+        la_ = float(cfg("last_auto_restart") or 0)
+        if 0 < time.time() - la_ < 600:
+            QTimer.singleShot(1500, lambda: win.toast("🔄 剛剛主程式整個卡住，已自動重新開啟；轉到一半的會從中斷處繼續（原因記在 LOG\\freeze_log.txt）", 15000))
+    except Exception:
+        pass
     try:
         import cloudupd                     # ☁ 雲端更新: background checks, report a good start after an EXE swap
         cloudupd.after_start(win)
