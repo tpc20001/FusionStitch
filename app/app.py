@@ -2482,6 +2482,37 @@ class EditorPage(QWidget):
 
 
 # ======================================================================== queue page
+class _ProgressDelegate(_QStyledItemDelegate):
+    """🖱 佇列頁的進度條用「畫」的，不是每一列放一個 QProgressBar 元件：幾百列時元件太多，
+    捲動、重排都慢（樣子跟原本的進度條一樣：深底、藍色條、白字置中）."""
+    PV, PF = Qt.UserRole + 10, Qt.UserRole + 11
+
+    def paint(self, p, opt, idx):
+        v = idx.data(self.PV)
+        if v is None:
+            return super().paint(p, opt, idx)
+        from PySide6.QtGui import QColor, QPen
+        from ui_common import THEME as _TH
+        p.save()
+        try:
+            if opt.state & 0x8000:                    # QStyle.State_Selected：選取的列底色照舊
+                p.fillRect(opt.rect, opt.palette.highlight())
+            r = opt.rect.adjusted(3, max(2, (opt.rect.height() - 18) // 2), -3, -max(2, (opt.rect.height() - 18) // 2))
+            p.setRenderHint(p.RenderHint.Antialiasing, True)
+            p.setPen(QPen(QColor(_TH.get("border", "#2a313b")), 1))
+            p.setBrush(QColor(_TH.get("input", "#161b22")))
+            p.drawRoundedRect(r, 6, 6)
+            w = int((r.width() - 2) * max(0.0, min(1.0, float(v) / 1000.0)))
+            if w > 2:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#2b8ad8"))
+                p.drawRoundedRect(r.adjusted(1, 1, -(r.width() - 1 - w), -1), 5, 5)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(r, Qt.AlignCenter, str(idx.data(self.PF) or ""))
+        finally:
+            p.restore()
+
+
 class QueuePage(QWidget):
     COLS = ["#", "素材", "狀態", "進度", "速度", "剩餘", "來源／輸出"]
     STATUS = {"queued": "排隊中", "running": "轉檔中", "paused": "已暫停", "done": "完成", "error": "失敗", "cancelled": "已取消"}
@@ -2647,6 +2678,8 @@ class QueuePage(QWidget):
         self.kit = TableKit(self.table, "queue", self.COLS, {0: 40, 1: 150, 2: 80, 3: 220, 4: 90, 5: 90},
                             {0: "center", 2: "center", 4: "right_pad", 5: "right_pad"}, sortable=False)
         self.table.verticalHeader().setDefaultSectionSize(40)      # 來源／輸出 兩行
+        self._pdel = _ProgressDelegate(self.table)
+        self.table.setItemDelegateForColumn(3, self._pdel)
         self.table.cellDoubleClicked.connect(lambda r, c: self.action("open"))
         l.addWidget(self.table, 1)
         self.detail = QLabel(""); self.detail.setObjectName("sub"); self.detail.setWordWrap(True)
@@ -2865,8 +2898,10 @@ class QueuePage(QWidget):
             # 🖱 只幫「新多出來的列」建格子：以前每加一支就把幾百列的進度條全部重建一次，一次加 80 支主程式就卡住
             for r in range(old_n, len(js)):
                 for c in range(len(self.COLS)):
-                    if c == 3:
-                        pb = QProgressBar(); pb.setRange(0, 1000); self.table.setCellWidget(r, c, pb)
+                    if c == 3:                         # 進度條用畫的（_ProgressDelegate），不建元件
+                        it_ = QTableWidgetItem("")
+                        it_.setData(_ProgressDelegate.PV, 0)
+                        self.table.setItem(r, c, it_)
                     else:
                         it_ = QTableWidgetItem("")
                         if c == 6:                     # 來源（上）／輸出（下，往右縮四個全形字）：字小一點
@@ -2906,7 +2941,7 @@ class QueuePage(QWidget):
                     fmt_dur(self._left(j)) if j.status == "running" else "", self._io(j)]
             for c, v in enumerate(vals):
                 if v is None:
-                    pb = self.table.cellWidget(r, 3)
+                    pb = self.table.item(r, 3)
                     try:                                   # 整體進度: preparation + conversion + finishing
                         if j.status not in ("running", "paused") and j.id not in near_:
                             raise ValueError                   # 排隊／完成的不用算預估（幾百列每次都算很慢）
@@ -2915,9 +2950,12 @@ class QueuePage(QWidget):
                     except Exception:
                         ov = {"pct": 1.0 if j.status == "done" else j.progress, "phase": ""}
                     pv = 1.0 if j.status == "done" else ov["pct"]
-                    pb.setValue(int(pv * 1000))
                     ph = {"copy": "　等複製", "prep": "　準備", "encode": "　轉檔", "finish": "　收尾"}.get(ov.get("phase"), "")
-                    pb.setFormat(f"{pv * 100:.1f}%{ph}")
+                    if pb is not None:
+                        nv_, nf_ = int(pv * 1000), f"{pv * 100:.1f}%{ph}"
+                        if pb.data(_ProgressDelegate.PV) != nv_ or pb.data(_ProgressDelegate.PF) != nf_:
+                            pb.setData(_ProgressDelegate.PV, nv_)
+                            pb.setData(_ProgressDelegate.PF, nf_)
                     continue
                 it = self.table.item(r, c)
                 if it.text() != v:
