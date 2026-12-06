@@ -85,8 +85,9 @@ def make(minutes: float = 120) -> str:
         FL = _lines(minutes, "freeze_log.txt")
         stuck = [s for _t, s in FL if s.startswith("畫面卡住")]
         hot = [s for _t, s in FL if s.startswith("🖱")]
-        if stuck or hot:
-            out.append(f"\n🖱 主程式：卡住 {len(stuck)} 次")
+        rst = [s for _t, s in FL if s.startswith("🔄")]
+        if stuck or hot or rst:
+            out.append(f"\n🖱 主程式：卡住 {len(stuck)} 次" + (f"、重新啟動 {len(rst)} 次（最近：{rst[-1][:80]}）" if rst else ""))
             out += ["  " + x[:600].replace("\n", "\n  ") for x in (stuck[-2:] + hot[-1:])]
     except Exception:
         pass
