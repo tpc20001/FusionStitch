@@ -4433,8 +4433,10 @@ class MainWindow(QMainWindow):
         st = {"i": 0, "done": False, "n": 0}
 
         def warm():
-            try:                                   # 先把成品資料夾（常在網路磁碟）叫醒：之後在主程式查「成品在不在」才不會等它醒
-                os.path.isdir(str(output_folder(folder0)))
+            try:                                   # 先把成品資料夾（常在網路磁碟）叫醒＋讀好清單：之後主程式查「成品在不在」直接看清單
+                of_ = output_folder(folder0)
+                if os.path.isdir(str(of_)):
+                    self.out_files(of_)
             except Exception:
                 pass
             for k, c in enumerate(cs):
@@ -4568,7 +4570,10 @@ class MainWindow(QMainWindow):
             if not quiet:
                 QMessageBox.information(self, "已在佇列", "這個輸出檔已經在佇列裡了。")
             return False
-        exists_ = (os.path.basename(out) in set(self.out_files(Path(out).parent))) if quiet else os.path.exists(out)
+        if quiet and self._out_cache[1] == str(Path(out).parent):
+            exists_ = os.path.basename(out) in set(self.out_files(Path(out).parent))
+        else:
+            exists_ = os.path.exists(out)              # 清單還沒讀過這個資料夾：照舊問一次（不冒險重轉、覆蓋）
         # 🖱 一次加很多支（quiet）：用成品資料夾的清單快取判斷，不每支都去問網路磁碟；真的開始轉之前轉檔那邊會再確認一次
         if exists_:
             if quiet:
