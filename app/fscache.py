@@ -20,10 +20,27 @@ def _now(path):
     return st
 
 
+_BUSY = {"t": 0.0, "v": True}
+
+
+def _ttl() -> float:
+    """有在轉檔 30 秒；閒著 120 秒（💽 不要一直去問網路磁碟／硬碟：讓它能休眠）."""
+    now = time.time()
+    if now - _BUSY["t"] > 5:
+        _BUSY["t"] = now
+        try:
+            from PySide6.QtWidgets import QApplication
+            q = getattr(QApplication.instance(), "_fs_queue", None)
+            _BUSY["v"] = q is None or any(j.status == "running" for j in q.jobs)
+        except Exception:
+            _BUSY["v"] = True
+    return TTL if _BUSY["v"] else 120.0
+
+
 def stat(path: str):
     """os.stat 的結果，或 None（不存在）."""
     hit = _C.get(path)
-    if hit and time.time() - hit[0] < TTL:
+    if hit and time.time() - hit[0] < _ttl():
         return hit[1]
     if hit:
         import bgwork
