@@ -219,9 +219,32 @@ def _watch(st, g):
                 core.log(f"還卡著（{d:.0f} 秒）：\n{_stacks(st['main'])}", "freeze_log.txt")
             except Exception:
                 pass
+            _auto_restart(d)
         elif d < 2 and stuck:
             core.log(f"恢復了，總共卡了 {time.time() - stuck:.0f} 秒", "freeze_log.txt")
             stuck = 0.0
+
+
+def _auto_restart(d: float):
+    """🔄 主程式整個卡住超過 auto_restart_min 分鐘（預設 5）：自動存佇列、重新開程式（轉到一半的從中斷處繼續）.
+    半小時內最多一次（避免一直重開）；只有 EXE 版才做；設定 auto_restart_min=0 關掉."""
+    try:
+        import sys
+        lim = float(core.cfg("auto_restart_min") if core.cfg("auto_restart_min") is not None else 5) * 60
+        if lim <= 0 or d < lim or not getattr(sys, "frozen", False):
+            return
+        last = float(core.cfg("last_auto_restart") or 0)
+        if time.time() - last < 1800:
+            return
+        core.set_cfg("last_auto_restart", time.time())
+        core.log(f"🔄 主程式卡住 {d / 60:.1f} 分鐘：自動重新開程式（佇列已存，轉到一半的會從中斷處繼續）", "freeze_log.txt")
+        import webpc
+        webpc.restart_app()
+    except Exception as e:
+        try:
+            core.log(f"auto restart: {e}", "freeze_log.txt")
+        except Exception:
+            pass
 
 
 def stuck_info() -> dict:

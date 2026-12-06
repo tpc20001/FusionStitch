@@ -841,6 +841,8 @@ def _schema():
              "hint": "看影片、用別的程式時桌面不卡；改了要重開程式"},
             {"key": "eco_when_active", "label": "你在用電腦時，FFmpeg 用省電核心（效率模式）", "type": "bool",
              "hint": "i9 筆電這種有大小核的：你在用時 FFmpeg 排到小核，大核留給你；沒在用時全速"},
+            {"key": "auto_restart_min", "label": "主程式整個卡住超過幾分鐘就自動重開（0＝不要）", "type": "int", "min": 0, "max": 60,
+             "hint": "先存好佇列，重開後轉到一半的從中斷處繼續；半小時內最多自動重開一次"},
         ]},
         {"group": "全自動處理", "items": [
             {"key": "auto_preset", "label": "全自動處理用的預設", "type": "select", "options": presets},
