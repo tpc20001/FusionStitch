@@ -2495,7 +2495,8 @@ class _ProgressDelegate(_QStyledItemDelegate):
         from ui_common import THEME as _TH
         p.save()
         try:
-            if opt.state & 0x8000:                    # QStyle.State_Selected：選取的列底色照舊
+            from PySide6.QtWidgets import QStyle as _QS
+            if opt.state & _QS.StateFlag.State_Selected:   # 選取的列底色照舊
                 p.fillRect(opt.rect, opt.palette.highlight())
             r = opt.rect.adjusted(3, max(2, (opt.rect.height() - 18) // 2), -3, -max(2, (opt.rect.height() - 18) // 2))
             p.setRenderHint(p.RenderHint.Antialiasing, True)
