@@ -993,6 +993,8 @@ function pfDetail(P,k){const g=(P.gpus||[])[0]||{},it=[];
   else if(k==="gpu"||k==="enc"||k==="dec")it.push(["顯示卡",esc(g.name||"")],["3D",Math.round(g.use||0)+"%"],["NVENC",Math.round(g.enc||0)+"%"],["NVDEC",Math.round(g.dec||0)+"%"],["溫度",g.temp!=null?Math.round(g.temp)+"°C":"—"],["功耗",g.power!=null?Math.round(g.power)+(g.power_limit?" / "+Math.round(g.power_limit):"")+" W":"—"],["顯示記憶體",g.mem_total?Math.round(g.mem_used)+" / "+Math.round(g.mem_total)+" MB":"—"]);
   else if(k.startsWith("disk:")){const d=(P.drives||[]).find(x=>"disk:"+x.d===k)||{};it.push(["忙碌",Math.round(d.busy||0)+"%"],["讀",fmtR(d.rd)],["寫",fmtR(d.wr)],["剩餘",d.free!=null?fmtB(d.free):"—"],["總共",d.total!=null?fmtB(d.total):"—"]);}
   else if(k==="fps"&&P.job)it.push(["工作",esc(P.job.title)],["速度",P.job.fps.toFixed(1)+" fps"],["進度",(P.job.progress*100).toFixed(1)+"%"],["剩下",fd(P.job.eta)]);
+  else if(k==="ui"){const H=(P.hist||[]).map(h=>h.ui).filter(x=>x!=null),mx=H.length?Math.max(...H):0;
+    it.push(["現在",Math.round(P.ui||0)+" ms"],["3 分鐘內最慢",Math.round(mx)+" ms"],["怎麼看","< 100 順、< 300 有點頓、以上就是卡（轉檔會自動讓路）"]);}
   return it.map(([a,b])=>`<div><span>${a}</span><b>${b}</b></div>`).join("");}
 const PFDO=[["cpu","CPU","讀原檔、搬畫面、分析、收尾"],["dec","NVDEC（解碼）","把原始影片解開成畫面"],["gpu","GPU 3D（拼接）","前後鏡頭貼成 360、調色、防震"],["enc","NVENC（編碼）","把拼好的畫面壓成 H.265"],["vram","顯示記憶體","拼接畫面暫存＋編碼器"],["disk","硬碟","讀素材、寫暫存和成品"]];
 function pfDoing(P){const D=P.doing;if(!D)return "";const any=PFDO.some(([k])=>(D[k]||[]).length);
