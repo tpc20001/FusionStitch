@@ -4130,21 +4130,29 @@ class MainWindow(QMainWindow):
         ver = QLabel(f"V{APP_VERSION}"); ver.setObjectName("sub"); sl.addWidget(ver)
 
         self.stack = QStackedWidget()
-        self.library = LibraryPage(self)
-        self.editor = EditorPage(self)
-        self.queue_page = QueuePage(self)
-        self.perf_page = PerfPage(self)
-        self.settings_page = SettingsPage(self)
-        self.update_page = UpdatePage(self)
-        self.changelog = ChangelogPage(self)
-        self.log_page = LogPage(self)
-        self.help_page = HelpPage(self)
+        _pt = {}                                     # ⏱ 每一頁建多久（寫進 LOG，之後知道開程式慢在哪一頁）
+
+        def _mk(name, fn):
+            t_ = time.perf_counter()
+            w_ = fn()
+            _pt[name] = (time.perf_counter() - t_) * 1000
+            return w_
+        self.library = _mk("素材庫", lambda: LibraryPage(self))
+        self.editor = _mk("剪輯", lambda: EditorPage(self))
+        self.queue_page = _mk("佇列", lambda: QueuePage(self))
+        self.perf_page = _mk("效能", lambda: PerfPage(self))
+        self.settings_page = _mk("設定", lambda: SettingsPage(self))
+        self.update_page = _mk("更新", lambda: UpdatePage(self))
+        self.changelog = _mk("升級資訊", lambda: ChangelogPage(self))
+        self.log_page = _mk("LOG", lambda: LogPage(self))
+        self.help_page = _mk("說明", lambda: HelpPage(self))
         import outputs_page
-        self.outputs_page = outputs_page.OutputsPage(self)
+        self.outputs_page = _mk("成品", lambda: outputs_page.OutputsPage(self))
         self.PAGE_OUTPUTS = PAGE_OUTPUTS
         import quick_page
-        self.quick_page = quick_page.QuickPage(self)
+        self.quick_page = _mk("快速轉檔", lambda: quick_page.QuickPage(self))
         self.PAGE_QUICK = PAGE_QUICK
+        core.log("⏱ 建頁面（ms）：" + "、".join(f"{k} {v:.0f}" for k, v in sorted(_pt.items(), key=lambda x: -x[1])))
         for w in (self.library, self.editor, self.queue_page, self.perf_page, self.settings_page,
                   self.update_page, self.changelog, self.log_page, self.help_page, self.outputs_page, self.quick_page):
             self.stack.addWidget(w)

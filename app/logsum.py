@@ -91,9 +91,11 @@ def make(minutes: float = 120) -> str:
     except Exception:
         pass
     try:                                                  # ⏱ 最近一次開程式花多久（app_log.txt）
-        su = [s for _t, s in _lines(max(minutes, 24 * 60), "app_log.txt") if s.startswith("⏱ 開程式")]
+        AL = _lines(max(minutes, 24 * 60), "app_log.txt")
+        su = [s for _t, s in AL if s.startswith("⏱ 開程式")]
+        sp = [s for _t, s in AL if s.startswith("⏱ 建頁面")]
         if su:
-            out.append("\n" + su[-1])
+            out.append("\n" + su[-1] + (("\n" + sp[-1]) if sp else ""))
     except Exception:
         pass
     try:                                                  # 💥 程式突然不見的紀錄（fatal_log.txt，最近一次）
