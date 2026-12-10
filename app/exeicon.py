@@ -21,7 +21,7 @@ from pathlib import Path
 
 import core
 
-ICON_TAG = "043"                  # bump when the icon changes again
+ICON_TAG = "043M"                 # bump when the icon changes again
 MEI_MAGIC = b"MEI\x0c\x0b\x0a\x0b\x0e"
 RT_ICON, RT_GROUP_ICON = 3, 14
 
