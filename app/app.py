@@ -3535,6 +3535,11 @@ class SettingsPage(QWidget):
             self._pcb_wired = True
             self.pcb_color.currentIndexChanged.connect(self._pcb_save)
         self.pcb_letter.setText(o.get("letter") or "")
+        fixed = pcbadge.rule1() is not None             # 共用規則 1 的三台（3060／1060／4080）：數字和顏色固定
+        self.pcb_letter.setEnabled(not fixed)
+        self.pcb_color.setEnabled(not fixed)
+        if fixed:
+            self.pcb_letter.setToolTip("這台照「共用規則 1」固定：3060＝橘色 3、1060＝綠色 1、4080＝紫色 4")
         self._pcb_show()
 
     def _pcb_save(self, *_):

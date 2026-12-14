@@ -1,9 +1,9 @@
-"""🖥 電腦小徽章：每台電腦的手機 App 圖示＝同一個 FS 圖示＋右下角一個小圓徽章（電腦名字的第一個字母）.
+"""🖥 電腦標記：每台電腦的手機 App 圖示＝同一個 FS 圖示＋右下角一個彩色圓＋數字.
 
-規則（使用者 2026-11-29 定的）：
-  電腦名字有 desktop → 灰色 D；有 tower → 橘色 T；
-  其他新電腦 → 名字第一個字母，顏色從色盤自動挑（不用灰、橘，那兩個留給 D、T）。
-  設定 → 手機網頁 → 電腦徽章 可以自己指定字母和顏色（cfg pc_badge = {"letter", "color"}）。
+試算表「我和 Claude 專用」→「共用規則」規則 1（2026-12-14，做法照 TikLive）：
+  3060（the-tower-3060）＝ 橘色「3」、1060（desktop-797chjd）＝ 綠色「1」、4080（筆電 laptop-actdrp6n）＝ 紫色「4」。
+  圖示、網頁標題、桌面捷徑（PWA 名稱）都帶這個顏色數字。這三台一律照規則（設定裡舊的自訂不管）。
+其他新電腦 → 名字第一個字母，顏色從色盤自動挑；設定 → 手機網頁 → 電腦徽章 可以自己指定（cfg pc_badge = {"letter", "color"}）。
 圖示用 QImage 畫（可以在網頁伺服器的執行緒裡畫），同一組字母／顏色只畫一次。
 """
 from __future__ import annotations
@@ -15,7 +15,11 @@ import threading
 
 import core
 
-GRAY, ORANGE = "#8a8f98", "#ff8c1a"
+GRAY, ORANGE = "#8a8f98", "#f97316"
+GREEN, PURPLE = "#22c55e", "#a855f7"          # 跟 TikLive 同一組顏色
+# 共用規則 1：電腦名字裡有這幾個字 → 固定的數字和顏色
+RULE1 = [("tower", "3", ORANGE), ("3060", "3", ORANGE), ("797chjd", "1", GREEN), ("1060", "1", GREEN),
+         ("actdrp6n", "4", PURPLE), ("4080", "4", PURPLE)]
 # 自動挑的色盤（名字, 色碼）；灰、橘不在裡面
 PALETTE = [("藍", "#2f7bff"), ("綠", "#22b45a"), ("紫", "#9b5cff"), ("紅", "#e5394a"),
            ("青", "#14b8c4"), ("粉", "#ff5fa2"), ("黃", "#e8b400"), ("棕", "#9a6a3a")]
@@ -28,13 +32,29 @@ def host() -> str:
     return (os.environ.get("COMPUTERNAME") or socket.gethostname() or "PC").strip()
 
 
+def rule1() -> tuple[str, str] | None:
+    """共用規則 1 的三台電腦：(數字, 顏色)；不是這三台回 None."""
+    lo = host().lower()
+    for k, d, c in RULE1:
+        if k in lo:
+            return d, c
+    return None
+
+
+def digit() -> str:
+    """網頁標題、App 名稱前面帶的數字（共用規則 1 的三台才有）."""
+    r = rule1()
+    return r[0] if r else ""
+
+
 def auto() -> tuple[str, str]:
+    r = rule1()
+    if r:
+        return r
     h = host()
     lo = h.lower()
     if "desktop" in lo:
         return "D", GRAY
-    if "tower" in lo:
-        return "T", ORANGE
     letter = next((c for c in h if c.isalnum()), "P").upper()
     i = int(hashlib.md5(lo.encode("utf-8")).hexdigest(), 16) % len(PALETTE)
     return letter, PALETTE[i][1]
@@ -43,6 +63,8 @@ def auto() -> tuple[str, str]:
 def badge() -> tuple[str, str]:
     """(字母, 顏色)：設定裡有指定就用指定的."""
     a_l, a_c = auto()
+    if rule1():
+        return a_l, a_c                         # 共用規則 1 的電腦：一律照規則
     o = core.cfg("pc_badge") or {}
     letter = str(o.get("letter") or "").strip()[:2].upper() or a_l
     color = str(o.get("color") or "").strip() or a_c
@@ -57,13 +79,21 @@ def key() -> str:
 
 
 def label() -> str:
-    return f"FS {badge()[0]}"
+    d = digit()
+    return f"{d} FusionStitch" if d else f"FS {badge()[0]}"
+
+
+def title() -> str:
+    """網頁標題：共用規則 1 →「3｜FusionStitch」（跟 TikLive 一樣）."""
+    d = digit()
+    return f"{d}｜FusionStitch" if d else "FusionStitch"
 
 
 def manifest(base: dict) -> dict:
     d = dict(base)
     k = key()
-    d["name"] = f"FusionStitch（{host()}）"
+    dg = digit()
+    d["name"] = f"{dg + ' ' if dg else ''}FusionStitch（{host()}）"
     d["short_name"] = label()
     d["icons"] = [dict(i, src=i["src"] + "?b=" + k) for i in base.get("icons", [])]
     return d
@@ -76,6 +106,8 @@ def personalize(page: str) -> str:
         page = page.replace(f'href="{p}"', f'href="{p}?b={k}"').replace(f'src="{p}"', f'src="{p}?b={k}"')
     page = page.replace('<meta name="apple-mobile-web-app-title" content="FusionStitch">',
                         f'<meta name="apple-mobile-web-app-title" content="{label()}">')
+    page = page.replace("<title>FusionStitch</title>", f"<title>{title()}</title>")
+    page = page.replace('<meta name="application-name" content="FusionStitch">', f'<meta name="application-name" content="{label()}">')
     import html as _h
     page = page.replace("<!--PCB-->", f'<i class="pcb" style="background:{c}" title="{_h.escape(host())}">{_h.escape(l)}</i>')
     page = page.replace("<!--PCN-->", _h.escape(host()))

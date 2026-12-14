@@ -1243,7 +1243,7 @@ function route(){clearTimeout(S.timer);S.pending=null;const h=(location.hash||"#
   else if(a==="bg"){V().innerHTML='<div class="tlh"><button class="back" onclick="location.hash=\'tools\'">‹</button><b>🖥 後台狀態</b></div><div class="panel" id="bgsRoot" style="padding:10px"></div>';$("#clk").textContent="";bgsMount($("#bgsRoot"));}
   else{location.replace("#quick");}   // 素材庫分頁拿掉了（2026-12-06）：舊連結回快速轉檔
   setTimeout(()=>{SCR.key=key;const y=SCR.m[key]||0;if(y)window.scrollTo(0,y);},400);}
-async function head(){try{const d=await J("/api/status");$("#ver").textContent="V"+d.version;document.title="FusionStitch・V"+d.version;}catch(e){}
+async function head(){try{const d=await J("/api/status");$("#ver").textContent="V"+d.version;document.title=(document.title.split("FusionStitch")[0]||"")+"FusionStitch・V"+d.version;}catch(e){}
   try{const o=await J("/api/outputs");const seen=+lsGet("fs_outs_seen",0),n=o.items.filter(x=>x.mtime>seen).length;const e=$("#no");if(e&&location.hash!=="#outs"){if(!seen&&o.items.length){lsSet("fs_outs_seen",String(o.items[0].mtime));e.hidden=true;}else{e.hidden=!n;e.textContent=n;}}}catch(e){}}
 applyUI();window.addEventListener("hashchange",route);route();head();setInterval(()=>{if(!document.hidden)head();},30000);
 setTimeout(()=>{try{sysFabInit();}catch(e){}},0);
