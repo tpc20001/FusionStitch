@@ -65,6 +65,15 @@ def state() -> dict:
     except Exception:
         pass
     own = level
+    d_lv = None
+    try:                                   # 🚦 效能調度（公版 v3）：照中央的時候用中央分的份量；連不到／沒設定才用握手（保底）
+        import dispatch
+        d_lv = dispatch.level()
+    except Exception:
+        pass
+    if d_lv is not None:
+        hs_lv = d_lv
+        hs_txt = f"🚦 效能調度：照中央分的份量 {d_lv * 100:.0f}%"
     level = min(level, hs_lv)
     ui_lv, ui_txt = _ui_guard(now)
     st = {"mode": mode, "pct": pct, "level": min(level, ui_lv), "active": active, "idle_min": idle_min,
@@ -160,6 +169,11 @@ def pace(job=None):
                 time.sleep(min(0.2, stall_ / 3))       # 等越久讓越久（最多 0.2 秒），幾條轉檔一起停，主程式一定拿得到
         except Exception:
             pass
+    try:                                           # 🚦 中央叫這個動作先停（或卸載）：停在這一格等，中央不在了馬上放行
+        import dispatch
+        dispatch.wait_while_held(job)
+    except Exception:
+        pass
     lv = level()
     if lv >= 0.999 or last is None:
         return

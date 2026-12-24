@@ -1508,7 +1508,7 @@ def logx_make(minutes=None, t_from=None, t_to=None) -> dict:
                 lines += len(keep)
                 summary.append(f"{f.name}：{len(keep)} 行" + (f"，失敗 {sum('FAILED' in x for x in keep)} 次"
                                                              if f.name == "job_log.txt" else ""))
-        st = {k: v for k, v in dict(core.settings()).items() if k not in ("web_pin", "web_token", "cloudlog_token")}
+        st = {k: v for k, v in dict(core.settings()).items() if k not in ("web_pin", "web_token", "cloudlog_token", "sched_key")}
         z.writestr("settings.json", json.dumps(st, ensure_ascii=False, indent=1))
         try:
             z.writestr("queue.json", core.QUEUE_FILE.read_text(encoding="utf-8"))
@@ -1807,6 +1807,9 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 return J(changelog())
             if path == "/api/settings":
                 return J(settings())
+            if path == "/api/dispatch/btn":              # 🚦 效能調度公版按鈕（只讀；url 當場算，不存、不寫紀錄）
+                import dispatch
+                return J(dispatch.btn())
             if path == "/api/mpair":
                 b = multi_pair(query.get("mid", [""])[0] if isinstance(query.get("mid"), list) else query.get("mid", ""))
                 return (200, "image/jpeg", b) if b else (404, "text/plain", b"")

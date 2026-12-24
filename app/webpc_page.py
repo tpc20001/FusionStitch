@@ -221,8 +221,12 @@ video{width:100%;border-radius:8px;background:#000;margin-top:6px}
 .oa{display:flex;gap:6px}.oa a,.oa button{flex:1;text-align:center;text-decoration:none;background:var(--btn);border:1px solid var(--line2);color:var(--text);border-radius:9px;padding:7px 0;font:inherit;font-size:15px}
 .lc .opic{cursor:default}.lck{position:absolute;top:8px;left:8px;width:24px;height:24px;margin:0}.lst{position:absolute;top:8px;right:8px;background:rgba(10,14,20,.82)!important;box-shadow:0 1px 4px rgba(0,0,0,.6)}
 .lc.live{border-color:#1f5c3a}.lc.bad{border-color:#6b2a33}.lc.run{border-color:#2b6a9c}.lc.wait{border-color:#6b5a14}
+.dsp{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;border:1px solid #374151;background:#111827;font-size:16px;line-height:1;text-decoration:none;cursor:pointer}
+.dsp i{position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid #0b0f14;background:#6b7280}
+.dsp[data-m=central] i{background:#22c55e}.dsp[data-m=view] i{background:#9ca3af}.dsp[data-m=fallback] i{background:#ef4444}
+.dsp{margin-right:6px;flex:none}
 </style></head><body>
-<header><div class="bar"><div class="logo"><span class="lgi"><img src="/icon.svg" alt=""><!--PCB--></span>FusionStitch<span class="pc" id="pcn"><!--PCN--></span></div><button id="inst" class="inst" hidden>📲 安裝 App</button><div class="rt"><button type="button" class="lvb" id="lvb" title="🤝 效能分配（跟 SortCut、ComfyRemote）：點一下看詳細"><span class="lvbars"><i style="height:5px"></i><i style="height:6px"></i><i style="height:7px"></i><i style="height:8px"></i><i style="height:9px"></i><i style="height:10px"></i><i style="height:11px"></i><i style="height:12px"></i><i style="height:13px"></i><i style="height:14px"></i></span><b>Lv–</b></button><div id="clk" class="clk"></div><span class="ver" id="ver" title="程式版本">V</span></div></div>
+<header><div class="bar"><div class="logo"><span class="lgi"><img src="/icon.svg" alt=""><!--PCB--></span>FusionStitch<span class="pc" id="pcn"><!--PCN--></span></div><button id="inst" class="inst" hidden>📲 安裝 App</button><div class="rt"><a id="dsp" class="dsp" data-m="view" title="" target="_blank" rel="noopener">🚦<i></i></a><button type="button" class="lvb" id="lvb" title="🤝 效能分配（跟 SortCut、ComfyRemote）：點一下看詳細"><span class="lvbars"><i style="height:5px"></i><i style="height:6px"></i><i style="height:7px"></i><i style="height:8px"></i><i style="height:9px"></i><i style="height:10px"></i><i style="height:11px"></i><i style="height:12px"></i><i style="height:13px"></i><i style="height:14px"></i></span><b>Lv–</b></button><div id="clk" class="clk"></div><span class="ver" id="ver" title="程式版本">V</span></div></div>
 <nav id="tabs"><button data-t="quick">★ 快速轉檔</button><button data-t="queue">轉檔佇列<em id="nq" hidden title="正在轉"></em><em id="nw" class="nw" hidden title="排隊中"></em></button><button data-t="outs">成品<em id="no" hidden></em></button><button data-t="tools" class="tset">工具</button><button data-t="set" class="tset">設定</button></nav></header>
 <main id="v"></main><div class="toast" id="toast"></div>
 <script>
@@ -1251,4 +1255,7 @@ if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.
 let instEv=null;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();instEv=e;$("#inst").hidden=false;});
 $("#inst").onclick=async()=>{if(!instEv)return;instEv.prompt();try{await instEv.userChoice;}catch(e){}instEv=null;$("#inst").hidden=true;};
 window.addEventListener("appinstalled",()=>{$("#inst").hidden=true;toast("✔ 已安裝，之後從手機桌面的 FusionStitch 圖示開啟");});
+/* 🚦 效能調度公版按鈕：每 5 秒問自己的後端；url 只在這一刻用，不要存起來 */
+async function dspTick(){try{const j=await (await fetch("api/dispatch/btn",{cache:"no-store"})).json(),b=document.getElementById("dsp");b.dataset.m=j.mode;b.title=j.tip;if(j.url)b.href=j.url;else b.removeAttribute("href");}catch(e){}}
+setInterval(dspTick,5000);dspTick();
 </script></body></html>"""

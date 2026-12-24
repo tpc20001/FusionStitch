@@ -2587,7 +2587,41 @@ class QueuePage(QWidget):
         self.pace_now = QLabel(""); self.pace_now.setObjectName("sub"); pr.addWidget(self.pace_now)
         pr.addStretch(1)
         l.addLayout(pr)
-        # 🤝 跟 SortCut 握手（分配拉桿兩邊共用）
+        # 🚦 效能調度（公版 v3）：中央網址、金鑰、哪台電腦、測試；公版按鈕放在原本 Lv／效能上限這一區
+        dr = QHBoxLayout()
+        try:
+            import dispatch as _dsp
+            self.dsp_btn = _dsp.make_dispatch_button(_dsp.PROXY, lambda: (self.dsp_urls.setFocus(), self.dsp_urls.selectAll()))
+            dr.addWidget(self.dsp_btn)
+        except Exception as e:
+            core.log(f"dispatch button: {type(e).__name__}")
+        dr.addWidget(QLabel("效能調度 中央網址"))
+        self.dsp_urls = QLineEdit("、".join(str(u) for u in (cfg("sched_urls") or []))
+                                  if isinstance(cfg("sched_urls"), list) else str(cfg("sched_urls") or ""))
+        self.dsp_urls.setPlaceholderText("https://…:9060、http://…:9061（照順序試，用「、」或逗號隔開）")
+        self.dsp_urls.setToolTip("TikLive 調度 App 的中央網址。3060、4080：https://desktop-797chjd.tail7f02d7.ts.net:9060、"
+                                 "http://desktop-797chjd.tail7f02d7.ts.net:9061；1060：http://127.0.0.1:9061。空白＝不接（照原本的握手跑）")
+        self.dsp_urls.setMinimumWidth(260); dr.addWidget(self.dsp_urls, 2)
+        self.dsp_def = QPushButton("預設網址"); self.dsp_def.setToolTip("照這台是哪台電腦填入規格書的網址")
+        dr.addWidget(self.dsp_def)
+        dr.addWidget(QLabel("金鑰"))
+        self.dsp_key = QLineEdit(""); self.dsp_key.setEchoMode(QLineEdit.Password)
+        self.dsp_key.setPlaceholderText("已設定（要換才貼新的）" if cfg("sched_key") else "從調度 App 最下面「🔑」複製")
+        self.dsp_key.setMinimumWidth(150); dr.addWidget(self.dsp_key, 1)
+        dr.addWidget(QLabel("這台"))
+        self.dsp_mc = QComboBox(); self.dsp_mc.addItems(["自動", "1060", "3060", "4080"])
+        self.dsp_mc.setCurrentText(str(cfg("sched_machine") or "自動")); dr.addWidget(self.dsp_mc)
+        self.dsp_test = QPushButton("測試"); dr.addWidget(self.dsp_test)
+        self.dsp_save = QPushButton("套用"); dr.addWidget(self.dsp_save)
+        self.dsp_now = QLabel(""); self.dsp_now.setObjectName("sub"); dr.addWidget(self.dsp_now, 1)
+        self.dsp_save.clicked.connect(self._dsp_apply)
+        self.dsp_urls.editingFinished.connect(self._dsp_apply)
+        self.dsp_key.editingFinished.connect(lambda: self._dsp_apply() if self.dsp_key.text().strip() else None)
+        self.dsp_mc.currentTextChanged.connect(lambda _v: self._dsp_apply())
+        self.dsp_test.clicked.connect(self._dsp_test)
+        self.dsp_def.clicked.connect(self._dsp_default)
+        l.addLayout(dr)
+        # 🤝 跟 SortCut 握手（分配拉桿兩邊共用）——連不到中央／沒設定時的保底
         hr = QHBoxLayout()
         self.hs_on = QCheckBox("🤝 握手（SortCut、ComfyRemote）"); self.hs_on.setChecked(cfg("hs_on") is not False)
         self.hs_on.setToolTip("同一台電腦上的 SortCut 也在轉檔時，兩邊照下面的比例分電腦的效能；對方閒著時這邊全速")
@@ -2719,6 +2753,62 @@ class QueuePage(QWidget):
         except Exception:
             pass
 
+    def _dsp_list(self) -> list:
+        import re as _re
+        return [u.strip() for u in _re.split(r"[、,，\s]+", self.dsp_urls.text()) if u.strip()]
+
+    def _dsp_apply(self):
+        """🚦 存設定、馬上套用（不用重開）。金鑰只存本機設定檔，不寫紀錄."""
+        urls = self._dsp_list()
+        if urls != list(cfg("sched_urls") or []):
+            set_cfg("sched_urls", urls)
+        k = self.dsp_key.text().strip().lower()
+        if k:
+            set_cfg("sched_key", k)
+            self.dsp_key.clear(); self.dsp_key.setPlaceholderText("已設定（要換才貼新的）")
+        mc = self.dsp_mc.currentText()
+        set_cfg("sched_machine", "" if mc == "自動" else mc)
+        try:
+            import dispatch
+            dispatch.configure()
+        except Exception:
+            pass
+        core.log(f"dispatch: 設定已套用（網址 {len(urls)} 個、{'有' if cfg('sched_key') else '沒有'}金鑰）")
+
+    def _dsp_default(self):
+        try:
+            import dispatch
+            mc = self.dsp_mc.currentText()
+            mc = dispatch.which_machine() if mc == "自動" else mc
+            self.dsp_urls.setText("、".join(dispatch.default_urls(mc)))
+            self._dsp_apply()
+        except Exception:
+            pass
+
+    def _dsp_test(self):
+        urls = self._dsp_list()
+        if not urls:
+            self.dsp_now.setText("　先填中央網址")
+            return
+        self.dsp_now.setText("　測試中…")
+
+        def run():
+            try:
+                import dispatch
+                res = [("✔" if dispatch.ping(u) else "✖") + " " + u.split("//")[-1] for u in urls]
+            except Exception as e:
+                res = [f"✖ {type(e).__name__}"]
+            self._dsp_res = "　" + "　".join(res)
+        self._dsp_res = None
+        threading.Thread(target=run, daemon=True, name="dsp-ping").start()
+
+        def poll(n=0):
+            if self._dsp_res is not None:
+                self.dsp_now.setText(self._dsp_res); self._dsp_res_t = time.time()
+            elif n < 40:
+                QTimer.singleShot(250, lambda: poll(n + 1))
+        QTimer.singleShot(250, poll)
+
     def _hs_act(self, **kw):
         if getattr(self, "_hs_busy", False):
             return
@@ -2795,6 +2885,12 @@ class QueuePage(QWidget):
             self.pace_now.setStyleSheet("color:#ffb347" if st["level"] < 0.999 else "color:#45d483")
         except Exception:
             pass
+        if hasattr(self, "dsp_now") and time.time() - getattr(self, "_dsp_res_t", 0) > 20 and self.dsp_now.text() != "　測試中…":
+            try:
+                import dispatch
+                self.dsp_now.setText("　" + dispatch.btn().get("tip", ""))
+            except Exception:
+                pass
         if hasattr(self, "hs_now"):
             self._hs_ui()
         if hasattr(self, "set_btn"):
@@ -4232,6 +4328,12 @@ class MainWindow(QMainWindow):
             srcrec.startup(job_queue())
         except Exception as e:
             core.log(f"srcrec: {e}")
+        try:
+            import sched_client         # 🚦 效能調度（公版 v3）：在畫面執行緒先載入（背景執行緒不要第一次 import）
+            import dispatch
+            dispatch.D()                # 唯一的 Dispatch；沒設定網址和金鑰就不回報、照原本的握手跑
+        except Exception as e:
+            core.log(f"dispatch: {type(e).__name__}")
         try:
             import freezewatch          # 🧊 畫面卡住時記下卡在哪（LOG\\freeze_log.txt）
             freezewatch.start()

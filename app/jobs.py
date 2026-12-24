@@ -873,17 +873,39 @@ class JobQueue:
                 self.cv.wait(3)
                 return
             self.hs_hold = False
-            job = next((j for j in self.jobs if j.status == "queued" and getattr(j, "not_before", 0) <= time.time()), None)
-            if job is None:
-                return
-            job.status = "running"
-            job.cancel = job.pause = False
+            need_gate = False
+            try:                              # 🚦 效能調度：照中央的時候，要中央點頭才開新的一支（不是照中央 → 直接放行）
+                import dispatch
+                need_gate = dispatch.central() and not getattr(self, "_d_ok", False)
+            except Exception:
+                pass
+            if not need_gate:
+                job = next((j for j in self.jobs if j.status == "queued" and getattr(j, "not_before", 0) <= time.time()), None)
+                if job is None:
+                    return
+                job.status = "running"
+                job.cancel = job.pause = False
+                self._d_ok = False
+        if need_gate:
+            self.d_wait = True
+            try:
+                self._d_ok = dispatch.gate_new()
+            except Exception:
+                self._d_ok = True
+            self.d_wait = not self._d_ok
+            return
+        self.d_wait = False
         _keep_awake(True)
         self.save()
         threading.Thread(target=self._run_one, args=(job,), daemon=True, name=f"jobrun{job.id}").start()
         time.sleep(1.0)
 
     def _run_one(self, job):
+        try:
+            import dispatch
+            dispatch.poke()                       # 🚦 狀態變了（開始一支）：馬上回報中央
+        except Exception:
+            pass
         try:
             self._run_one_body(job)
         except Exception:
@@ -893,6 +915,11 @@ class JobQueue:
         finally:
             try:
                 _gpu_release(job)
+            except Exception:
+                pass
+            try:
+                import dispatch
+                dispatch.poke()                   # 🚦 做完／停了：馬上回報中央
             except Exception:
                 pass
             with self.cv:
