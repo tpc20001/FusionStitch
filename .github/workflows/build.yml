@@ -54,7 +54,11 @@ jobs:
         run: python tools/hscheck.py
       - name: 檢查效能調度（先停、放行、斷線都跑一次；不對就不發）
         timeout-minutes: 5
-        run: python tools/dispatchcheck.py
+        shell: bash
+        run: |
+          mkdir -p tools/ffmpeg && touch tools/ffmpeg/ffmpeg.exe tools/ffmpeg/ffprobe.exe
+          python tools/dispatchcheck.py
+          rm -rf tools/ffmpeg
       - name: 檢查手機網頁的 JavaScript（壞了就不發）
         shell: bash
         run: |
