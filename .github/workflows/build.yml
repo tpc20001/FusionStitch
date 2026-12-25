@@ -52,6 +52,9 @@ jobs:
         run: python tools/selfcheck.py
       - name: 檢查握手規則（算錯就不發）
         run: python tools/hscheck.py
+      - name: 檢查效能調度（先停、放行、斷線都跑一次；不對就不發）
+        timeout-minutes: 5
+        run: python tools/dispatchcheck.py
       - name: 檢查手機網頁的 JavaScript（壞了就不發）
         shell: bash
         run: |

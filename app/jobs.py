@@ -436,9 +436,36 @@ def _gpu_gate() -> dict:
     return g
 
 
+def _dispatch_held(job):
+    """🚦 這一支現在有沒有被效能調度停著：None＝沒有；False＝停在原地等；True＝該把顯示卡讓出來了."""
+    try:
+        import dispatch
+        if not dispatch.hold():
+            job.d_hold_t, job.d_parked, job.d_why = 0.0, 0.0, ""
+            return None
+        now = time.time()
+        job.d_hold_t = getattr(job, "d_hold_t", 0.0) or now
+        job.d_why = dispatch.why()
+        parked = now - getattr(job, "d_parked", 0.0) < 3        # 真的停在轉檔的格子上（準備、合併中的不動它）
+        return bool(parked and dispatch.must_release(now - job.d_hold_t))
+    except Exception:
+        return None
+
+
 def _gpu_acquire(job):
     """The GPU conversion stage takes turns (「同時用 GPU 轉檔」, default 1): a job that finished its
     preparation waits here while another one converts."""
+    try:                                  # 🚦 被效能調度停著：準備好了也先不要拿顯示卡
+        import dispatch
+        while dispatch.hold():
+            if job.cancel:
+                raise Cancelled()
+            if job.pause:
+                raise Paused()
+            job.message = dispatch.why() or job.message
+            time.sleep(0.5)
+    except ImportError:
+        pass
     g = _gpu_gate()
     with g["cv"]:
         waited = False
@@ -710,6 +737,7 @@ class JobQueue:
         self.ensure_worker()
         j = self.get(jid)
         if j and j.status == "running":
+            j.dispatch_paused = False             # 使用者自己按的暫停：放行也不會自動開始
             j.pause = True
         elif j and j.status == "queued":
             j.status = "paused"
@@ -784,6 +812,13 @@ class JobQueue:
             s_ = (round(job.progress, 4), job.message, getattr(job, "detail", ""), round(job.fps, 1))
             if s_ != sig:
                 sig, last = s_, now
+            held_ = _dispatch_held(job)
+            if held_ is not None:                      # 🚦 效能調度叫停：不是卡住，不算時間
+                last = now
+                if held_ and not (job.cancel or job.pause):
+                    core.log(f"JOB {job.id} 效能調度叫停：把顯示卡讓出來，放回排隊（放行後從中斷處繼續）", "job_log.txt")
+                    job.dispatch_paused = True
+                    job.pause = True
             if job.cancel or job.pause:
                 asked = asked or now
                 if now - asked > 20:
@@ -866,6 +901,9 @@ class JobQueue:
             try:                              # 🤝 握手：對方按了「這邊先跑」/優先比較高 → 新的先不開
                 import hsbridge
                 hold = hsbridge.no_new()
+                import dispatch
+                if dispatch.central():        # 🚦 中央在管的時候只聽中央的
+                    hold = False
             except Exception:
                 hold = False
             if hold:
@@ -876,7 +914,7 @@ class JobQueue:
             need_gate = False
             try:                              # 🚦 效能調度：照中央的時候，要中央點頭才開新的一支（不是照中央 → 直接放行）
                 import dispatch
-                need_gate = dispatch.central() and not getattr(self, "_d_ok", False)
+                need_gate = dispatch.central() and (not getattr(self, "_d_ok", False) or dispatch.hold())
             except Exception:
                 pass
             if not need_gate:
@@ -947,7 +985,15 @@ class JobQueue:
         except DiskFull as e:
             job.status, job.message = "paused", str(e)
         except Paused:
-            if getattr(job, "schedule_paused", False):
+            if getattr(job, "dispatch_paused", False):      # 🚦 不算失敗、不算使用者暫停：放行後自己接著轉
+                job.dispatch_paused = False
+                if job.cancel:
+                    job.status, job.message = "cancelled", "已取消"
+                    _remove_parts(job.output)
+                else:
+                    job.pause = False
+                    job.status, job.message = "queued", "🚦 效能調度先停著，放行後會自動從中斷處繼續"
+            elif getattr(job, "schedule_paused", False):
                 job.schedule_paused = False
                 job.status, job.message = "queued", "超出轉檔時段，到時間會自動從中斷處繼續"
             else:

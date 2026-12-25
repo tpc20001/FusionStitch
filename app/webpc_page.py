@@ -204,16 +204,12 @@ video{width:100%;border-radius:8px;background:#000;margin-top:6px}
 .calbody{overflow-y:auto;padding:0 10px 6px;flex:1;min-height:0}.dirit{padding:11px 6px;border-bottom:1px solid var(--line);cursor:pointer}
 .calft{display:flex;gap:8px;align-items:center;padding:10px 12px;border-top:1px solid var(--line)}.calsel{flex:1;color:var(--text);font-weight:700;font-size:13px;word-break:break-all}
 .calclr{background:var(--btn);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 14px}.calok{background:var(--accent);border:0;color:#fff;border-radius:10px;padding:9px 18px;font-weight:800}
-.lvb{--lc:#2ecc71;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 8px;border-radius:13px;border:1px solid color-mix(in srgb,var(--lc) 55%,transparent);background:color-mix(in srgb,var(--lc) 12%,transparent);color:var(--lc);font:700 12px/1 system-ui;cursor:pointer;margin-right:8px}
 @media(max-width:520px){#pcn{display:none}}
-@media(max-width:380px){.lvb .lvbars{display:none}.lvb{padding:0 7px;margin-right:2px}.lvm .lvrow{gap:6px}.lvm>div{padding:12px}}
-.lvb{flex:none}
-.lvb .lvbars{display:inline-flex;align-items:flex-end;gap:1.5px;height:16px}.lvb .lvbars i{width:3px;border-radius:1px;background:rgba(127,140,160,.35)}.lvb .lvbars i.on{background:var(--lc)}.lvb.off{--lc:#7f8a99}
+@media(max-width:380px){.lvm>div{padding:12px}}
 .lvm{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px}
 .lvm>div{background:#151a21;color:#e8edf3;border:1px solid #252c35;border-radius:16px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:14px 16px;box-sizing:border-box}
-.lvm .lvoff{opacity:.38;pointer-events:none;filter:grayscale(1)}.lvm h3{margin:0 0 4px;font-size:16px}.lvm .lvbig{font-size:28px;font-weight:800}.lvm table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0}
+.lvm h3{margin:0 0 4px;font-size:16px}.lvm table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0}
 .lvm td,.lvm th{padding:5px;border-bottom:1px solid rgba(127,140,160,.18);text-align:left}.lvm .lvmu{opacity:.7;font-size:12px;line-height:1.5}
-.lvm .lvrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0;font-size:13px}.lvm select{font:inherit;padding:4px 8px;border-radius:8px;background:#0e151d;color:#e8edf3;border:1px solid #2b3440}.lvm .lvx{float:right;border:0;background:none;color:inherit;font-size:20px;cursor:pointer;opacity:.7}
 .ogrid{display:grid;grid-template-columns:1fr;gap:10px;padding:0 10px 90px}@media(min-width:600px){.ogrid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(min-width:950px){.ogrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .oc{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}.opic{position:relative;display:block;width:100%;aspect-ratio:2/1;background:#0a0f15;border:0;padding:0;cursor:pointer;overflow:hidden}
 .opic img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s}.oplay{position:absolute;inset:auto 10px 10px auto;width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;font-size:17px}
@@ -226,7 +222,7 @@ video{width:100%;border-radius:8px;background:#000;margin-top:6px}
 .dsp[data-m=central] i{background:#22c55e}.dsp[data-m=view] i{background:#9ca3af}.dsp[data-m=fallback] i{background:#ef4444}
 .dsp{margin-right:6px;flex:none}
 </style></head><body>
-<header><div class="bar"><div class="logo"><span class="lgi"><img src="/icon.svg" alt=""><!--PCB--></span>FusionStitch<span class="pc" id="pcn"><!--PCN--></span></div><button id="inst" class="inst" hidden>📲 安裝 App</button><div class="rt"><a id="dsp" class="dsp" data-m="view" title="" target="_blank" rel="noopener">🚦<i></i></a><button type="button" class="lvb" id="lvb" title="🤝 效能分配（跟 SortCut、ComfyRemote）：點一下看詳細"><span class="lvbars"><i style="height:5px"></i><i style="height:6px"></i><i style="height:7px"></i><i style="height:8px"></i><i style="height:9px"></i><i style="height:10px"></i><i style="height:11px"></i><i style="height:12px"></i><i style="height:13px"></i><i style="height:14px"></i></span><b>Lv–</b></button><div id="clk" class="clk"></div><span class="ver" id="ver" title="程式版本">V</span></div></div>
+<header><div class="bar"><div class="logo"><span class="lgi"><img src="/icon.svg" alt=""><!--PCB--></span>FusionStitch<span class="pc" id="pcn"><!--PCN--></span></div><button id="inst" class="inst" hidden>📲 安裝 App</button><div class="rt"><a id="dsp" class="dsp" data-m="view" title="" target="_blank" rel="noopener">🚦<i></i></a><div id="clk" class="clk"></div><span class="ver" id="ver" title="程式版本">V</span></div></div>
 <nav id="tabs"><button data-t="quick">★ 快速轉檔</button><button data-t="queue">轉檔佇列<em id="nq" hidden title="正在轉"></em><em id="nw" class="nw" hidden title="排隊中"></em></button><button data-t="outs">成品<em id="no" hidden></em></button><button data-t="tools" class="tset">工具</button><button data-t="set" class="tset">設定</button></nav></header>
 <main id="v"></main><div class="toast" id="toast"></div>
 <script>
@@ -481,8 +477,6 @@ async function cuMount(box){if(!box)return;clearInterval(CUT);
   box.onchange=async e=>{if(e.target.id==="cuOn"){const r=await post("/api/cloud/on",{on:e.target.checked});if(r&&r.message)toast(r.message);}};
   await draw();CUT=setInterval(draw,2000);}
 let BSEL=new Set();
-document.addEventListener("input",e=>{if(e.target&&e.target.id==="pcR"){const v=document.getElementById("pcV");if(v)v.textContent=e.target.value+"%";}});
-document.addEventListener("change",async e=>{if(e.target&&e.target.id==="pcR"){await act("/api/pace",{pct:+e.target.value});viewQueue();}});
 function dfH(f){if(!f)return "";const W=Object.entries(f.wait||{});
   return `<div class="pcbox"><div class="pchd"><b>✅ 原檔資料夾轉完自動改名</b><label style="display:flex;gap:6px;align-items:center;margin-left:auto"><input type="checkbox" id="dfOn" ${f.on?"checked":""}>開</label></div>
 <div class="snote">日期資料夾裡的影片全部轉好 → 自動改成「20261121-FS DONE」。只改最外層的日期資料夾；100GBACK／100GFRNT 和影片檔名都不動，不刪任何檔案。別台電腦轉好的也算（素材資料夾裡的共用紀錄）。</div>
@@ -491,14 +485,7 @@ ${(f.last||[]).length?`<div class="snote" style="color:#45d483">已改：${f.las
 ${W.length?`<div class="snote" style="color:#ff9f43">${W.slice(0,5).map(([k,v])=>esc(k.split(/[\\/]/).pop())+"："+esc(v)).join("<br>")}</div>`:""}</div>`;}
 document.addEventListener("change",async e=>{if(e.target&&e.target.id==="dfOn"){await act("/api/donefolder",{on:e.target.checked});viewQueue();}
   if(e.target&&e.target.id==="dfFail"){await act("/api/donefolder",{fail:e.target.checked});viewQueue();}});
-function hsH(h){if(!h)return "";const M={alone:"照常跑",lead:"這邊先跑",yield:"讓別人先",split:"照分配"};
-  return `<div class="pcbox" data-lvopen="1" style="cursor:pointer"><div class="pchd"><b>🤝 握手 · Lv ${h.lv}</b><span class="snote" style="margin-left:auto">${h.on?esc(M[h.mode]||h.mode||""):"關著"} · 點這裡調整 ›</span></div><div class="snote">${esc(h.why||"")}</div></div>`;}
-document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("[data-lvopen]"))lvOpen();});
-function paceH(p){const M=[["full","🚀 全速"],["smart","🧠 智慧降速"],["manual","🐢 固定降速"]];
-  return `<div class="pcbox"><div class="pchd"><b>⚡ 轉檔速度</b><span class="pcnow ${p.level<0.999?"slow":""}">${esc(p.label)}</span></div>
-<div class="pcm">${M.map(([k,t])=>`<button class="pill${p.mode===k?" on":""}" data-pmode="${k}">${t}</button>`).join("")}</div>
-${p.mode!=="full"?`<div class="pcs"><span>降到</span><input type="range" id="pcR" min="10" max="100" step="5" value="${p.pct}"><b id="pcV">${p.pct}%</b>${[80,60,40,20].map(v=>`<button class="pill" data-pp="${v}">${v}%</button>`).join("")}</div>
-<div class="snote" style="margin:4px 0 0">${p.mode==="smart"?`有人在用這台電腦（鍵盤、滑鼠）時降到 ${p.pct}%，${p.idle_min} 分鐘沒動就自動回到全速。`:`一直用 ${p.pct}% 的速度轉檔。`}轉檔不會停，只是放慢；看 YouTube、用其他程式會比較順。</div>`:""}</div>`;}
+function paceH(p){return `<div class="pcbox"><div class="pchd"><b>⚡ 轉檔速度</b><span class="pcnow ${p.level<0.999?"slow":""}">${esc(p.label)}</span></div><div class="snote" style="margin:4px 0 0">先後和份量在「效能調度」調（右上角 🚦），這裡只顯示。</div></div>`;}
 function ovH(j,p){const o=j.ov;let q=p,t="";
   if(o&&j.status!=="done"){q=o.pct*100;const PH={copy:"等素材複製到 SSD",prep:"準備（對齊、分析白平衡、接縫）",encode:`轉檔 ${(j.progress*100).toFixed(1)}%`,finish:"收尾（合併、寫入 360 資訊）",wait:""};
     t=(PH[o.phase]||"")+(o.left!=null&&o.phase!=="wait"?` · 全部約剩 ${fd(o.left)}`:"");}
@@ -548,8 +535,8 @@ async function viewQueue(){const host=V();if(!S.q)host.innerHTML='<div class="em
 <div class="tools" style="margin-top:6px"><span class="snote" style="margin:0;flex:none">全部轉完後</span><div class="seg" id="qafter">${A.map(([k,t])=>`<button data-k="${k}"${k===d.after?' class="on"':""}>${t}</button>`).join("")}</div></div>
 <div class="snote">${run?`▶ #${run.id} ${esc(run.title)} ${(run.progress*100).toFixed(1)}% · ${run.fps.toFixed(1)} fps · 剩 ${fd(run.eta)}`:"閒置"} · 排隊 ${d.jobs.filter(j=>j.status==="queued").length}</div></div>
 <div id="QHERO"></div>
-<div class="qsec" data-qs="set"><div class="qsh" data-qt="set"><span class="btar">▾</span><b>⚙ 速度、握手、中繼 SSD、成品位置</b></div><div class="qsb panel">
-${d.pace?paceH(d.pace):""}${hsH(d.hs)}${dfH(d.donefolder)}<div class="r2"><span>💽 中繼 SSD</span><b style="color:var(--strong);flex:1;min-width:0;word-break:break-all">${esc(d.cache_dir||"不使用")}</b><button class="pill" id="pc" style="flex:none">選擇…</button>${d.cache_dir?'<button class="pill" id="pcx" style="flex:none">不使用</button>':""}</div>
+<div class="qsec" data-qs="set"><div class="qsh" data-qt="set"><span class="btar">▾</span><b>⚙ 速度、中繼 SSD、成品位置</b></div><div class="qsb panel">
+${d.pace?paceH(d.pace):""}${dfH(d.donefolder)}<div class="r2"><span>💽 中繼 SSD</span><b style="color:var(--strong);flex:1;min-width:0;word-break:break-all">${esc(d.cache_dir||"不使用")}</b><button class="pill" id="pc" style="flex:none">選擇…</button>${d.cache_dir?'<button class="pill" id="pcx" style="flex:none">不使用</button>':""}</div>
 ${d.cache_dir?`<div class="r2" style="margin-top:6px"><span>💽 中繼 2（備援）</span><b style="color:var(--strong);flex:1;min-width:0;word-break:break-all">${esc(d.cache_dir2||"不使用")}</b><button class="pill" id="pc2" style="flex:none">選擇…</button>${d.cache_dir2?'<button class="pill" id="pc2x" style="flex:none">不使用</button>':""}</div>`:""}
 <div class="r2" style="margin-top:6px"><span>📦 成品送到</span><b style="color:var(--strong);flex:1;min-width:0;word-break:break-all">${esc(d.dest||"素材資料夾裡的 stitched")}</b><button class="pill" id="pd" style="flex:none">選擇…</button>${d.dest?'<button class="pill" id="pdx" style="flex:none">回預設</button>':""}</div>
 ${d.relay_use?`<div class="snote">📥 中繼已先存素材：${(d.relay_use.roots||[{drive:"",used:d.relay_use.used,cap:d.relay_use.cap,main:true}]).map(x=>`${esc(x.drive)}${x.main?"（主要）":"（備援）"} ${fmtB(x.used)}${x.cap?" / "+fmtB(x.cap):""}`).join("　")}（正在轉的和下一支一定先存，其他滿了就等）</div>`:""}${d.relay?`<div class="snote">${esc(d.relay)}</div>`:""}</div>`;
@@ -659,8 +646,6 @@ ${withJobs?`<div class="btj">${L.map(j=>JC(j,b)).join("")}</div>`:""}</div>`;ret
     if(b.id==="pc")pickDir("中繼 SSD 資料夾",d.cache_dir,async p=>{await act("/api/route",{cache_dir:p});viewQueue();});
     if(b.id==="pd")pickDir("成品資料夾",d.dest,async p=>{await act("/api/route",{dest:p});viewQueue();});
     if(b.id==="pcx"){await act("/api/route",{cache_dir:""});viewQueue();}
-    if(b.dataset.pmode){await act("/api/pace",{mode:b.dataset.pmode});viewQueue();return;}
-    if(b.dataset.pp){await act("/api/pace",{pct:+b.dataset.pp});viewQueue();return;}
     if(b.id==="pc2")pickDir("中繼 SSD 2（備援）",d.cache_dir2,async p=>{await act("/api/route",{cache_dir2:p});viewQueue();});
     if(b.id==="pc2x"){await act("/api/route",{cache_dir2:""});viewQueue();}if(b.id==="pdx"){await act("/api/route",{dest:""});viewQueue();}};
   later(viewQueue,2500);}
@@ -863,46 +848,6 @@ ${inf.length?`<div class="lvmu" style="margin:6px 0">ℹ 不完整（缺前或�
   document.body.appendChild(m);
   m.onclick=async e=>{if(e.target===m||e.target.closest("[data-fsx]")){m.remove();viewQueue();return;}
     if(e.target.closest("[data-fsgo]")){const j=await post("/api/donefolder/rename",{folder:f,dry:false,force:!r.ok});toast(j.message||"");m.remove();viewQueue();}};}
-/* ================= 🤝 右上角 Lv 1～10（跟 SortCut、ComfyRemote 一樣的介面） ================= */
-let LVV=null;const LVCOL=l=>l>=8?"#2ecc71":l>=5?"#f1c40f":l>=3?"#ff9f43":"#ff6b6b";
-function lvSet(v){LVV=v;const el=$("#lvb");if(!el)return;const on=v.on!==false,l=v.lv||10;el.classList.toggle("off",!on);el.style.setProperty("--lc",LVCOL(l));
-  el.querySelector("b").textContent=on?"Lv"+l:"OFF";el.querySelectorAll(".lvbars i").forEach((x,i)=>x.classList.toggle("on",on&&i<l));const m=$("#lvm");if(m)lvBody(m.firstElementChild);}
-async function lvTick(){if(document.hidden)return;try{lvSet(await J("/api/hs"));}catch(e){}}
-function lvBody(box){const v=LVV||{};const P=v.peers||[];const W={0:"閒著",1:"背景小工作",2:"在做重工作",3:"使用者在等"};const M={alone:"照常跑",lead:"這邊先跑",yield:"讓別人先",split:"照分配"};
-  const mem=v.members;const isM=a=>mem==null||mem.includes(a);const sh=Math.round((v.share||50)/10);
-  const rows=(v.apps||[]).map(a=>{const p=a==="FusionStitch"?{name:"FusionStitch（這台）",want:null}:P.find(x=>x.app===a);
-    return `<tr><td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-lvm="${esc(a)}" ${isM(a)?"checked":""}>${esc(a)}</label></td><td>${a==="FusionStitch"?`Lv ${v.lv} · ${esc(M[v.mode]||v.mode||"")}`:p?`${p.lv!=null?`<b style="color:${LVCOL(p.lv)}">Lv ${p.lv}</b>${p.cap!=null?` ${Math.round(p.cap)}%`:""} · `:""}V${esc(p.ver||"")} · ${esc(W[p.want||0]||"")}${p.what?"（"+esc(p.what)+"）":""}${p.rules<3?` <span style="color:#ff9f43">規則第 ${p.rules||1} 版，要更新</span>`:""}`:`<span class="lvmu">沒開／沒看到</span>`}</td></tr>`;}).join("");
-  const left=(v.boost_until||0)-Date.now()/1000;
-  box.innerHTML=`<button class="lvx" data-lvx="1">✕</button><h3>🤝 效能分配</h3><div><span class="lvbig" style="color:${LVCOL(v.lv||10)}">Lv ${v.lv??"–"}</span> <b>／10</b> <span class="lvmu">${v.cap!=null?`這邊最多用 ${Math.round(v.cap)}%（現在 ${Math.round((v.level||1)*100)}%）`:"不限"}</span></div>
-<div style="margin:4px 0">${esc(v.why||"")}</div>${(v.stalled||[]).length?`<div style="margin:4px 0;color:#ff9f43">⚠ ${v.stalled.map(x=>esc(x.name)+"："+esc(x.why)).join("、")} → 當作卡住，大家照常全力跑</div>`:""}<div class="lvmu">顯示卡現在 ${v.gpu==null?"—":Math.round(v.gpu)+"%"}</div>
-<div class="lvrow"><span>🔝 FusionStitch 最多用到</span><input type="range" min="30" max="95" step="5" value="${v.max_use||95}" data-lvk="max_use" style="flex:1;min-width:120px"><b data-lvmu>${v.max_use||95}%</b></div>
-<div class="lvmu" style="margin:-2px 0 6px">拉到最右邊 95%＝不限速（轉檔本來就排在比一般程式低的優先，電腦還按得動）；拉低才會讓轉檔每分鐘休息</div>
-<div class="lvrow"><label style="font-weight:800"><input type="checkbox" data-lvk="max_only" ${v.max_only?"checked":""}> ☑ 只聽這個拉桿（不跟別的程式分配、不讓路；下面的設定都不管）</label></div>
-<div class="${v.max_only?"lvoff":""}">
-<div class="lvrow"><label><input type="checkbox" data-lvk="on" ${v.on?"checked":""}> 🤝 握手（跟這台電腦上的程式互相分配效能）</label></div>
-<b style="font-size:13px">✅ 這台電腦有誰參與（沒在這台跑的不要勾）</b><table>${rows}</table>
-<div class="lvrow"><span>⚖ FusionStitch : SortCut</span><input type="range" min="1" max="9" step="1" value="${sh}" data-lvk="share" style="flex:1;min-width:120px"><b data-lvsv>${sh*10} : ${100-sh*10}</b></div>
-<div class="lvrow"><label>🧑‍💻 留給你 <select data-lvk="reserve">${[0,5,10,15,20,30,40].map(x=>`<option ${x===Math.round(v.reserve||0)?"selected":""}>${x}</option>`).join("")}</select>%</label>
- <label><select data-lvk="reserve_when"><option value="active" ${v.reserve_when!=="always"?"selected":""}>你在用電腦時才留</option><option value="always" ${v.reserve_when==="always"?"selected":""}>一直留</option></select></label></div>
-<div class="lvrow"><label>🖥 你在用 SortCut 等別的程式時多留 <select data-lvk="fg_reserve">${[0,5,10,15,20,30].map(x=>`<option ${x===Math.round(v.fg_reserve==null?15:v.fg_reserve)?"selected":""}>${x}</option>`).join("")}</select>% 給它</label>
- <label><input type="checkbox" data-lvk="ui_guard" ${v.ui_guard!==false?"checked":""}> 誰的畫面卡了大家先讓</label>
- <label><input type="checkbox" data-lvk="hdd_turns" ${v.hdd_turns!==false?"checked":""}> 💽 同一顆傳統硬碟輪流用</label>${(v.hdd_wait||[]).length?`<span style="color:#ffc857">${esc(v.hdd_why||"")}</span>`:""}</div>
-<div class="lvrow"><label>👑 ${esc((v.boss||[]).join("、")||"—")} 要效能時用 <select data-lvk="boss_cap">${[50,60,70,80,85,90].map(x=>`<option ${x===Math.round(v.boss_cap||80)?"selected":""}>${x}</option>`).join("")}</select>%</label>
- <label>其他降到 <select data-lvk="others_cap">${[1,3,5,10,15,20].map(x=>`<option ${x===Math.round(v.others_cap||5)?"selected":""}>${x}</option>`).join("")}</select>%</label></div>
-<div class="lvrow"><label>👑 幾分鐘沒進度算卡住 <select data-lvk="stall_min">${[2,3,4,5,8,10,15].map(x=>`<option ${x===Math.round(v.stall_min||4)?"selected":""}>${x}</option>`).join("")}</select> 分</label></div>
-<div class="lvrow"><label>這邊的優先 <select data-lvk="prio">${[...Array(11)].map((_,i)=>`<option value="${i}" ${i===(v.prio??5)?"selected":""}>${i}${i===5?"（一樣）":i>5?"（這邊先）":"（對方先）"}</option>`).join("")}</select></label>
- ${left>0?`<button class="pill" data-lvb="0">取消先跑（剩 ${Math.ceil(left/60)} 分）</button>`:`<button class="pill" data-lvb="1">⏩ 這邊先跑 1 小時</button>`}</div>
-<p class="lvmu">有工作就全力跑：FusionStitch 和 SortCut 都在忙 → 照分配（沒人用電腦 50/50、你在用 45/45）；只有一個在忙 → 它用 100%（你在用 ${100-(v.reserve||0)}%）；${esc((v.boss||[]).join("、"))} 真的在跑 → 它 ${Math.round(v.boss_cap||80)}%、其他 ${Math.round(v.others_cap||5)}%；它 ${Math.round(v.stall_min||4)} 分鐘沒進度（顯示卡沒在動）→ 不讓了。設定三個程式共用，哪邊改都一樣。規則第 ${v.rules} 版${v.rules_from==="lib"?"（別的程式提供的新版）":""}。${v.err?`<br><span style="color:#ff6b6b">${esc(v.err)}</span>`:""}</p></div>`;}
-function lvOpen(){let m=$("#lvm");if(m){m.remove();return;}m=document.createElement("div");m.className="lvm";m.id="lvm";m.innerHTML="<div></div>";document.body.appendChild(m);lvBody(m.firstElementChild);
-  m.addEventListener("click",async e=>{if(e.target===m||e.target.closest("[data-lvx]")){m.remove();return;}const b=e.target.closest("[data-lvb]");if(b){await act("/api/hs",{boost:+b.dataset.lvb});lvTick();}});
-  m.addEventListener("input",e=>{const t=e.target;if(t.dataset.lvk==="share"){const o=m.querySelector("[data-lvsv]");if(o)o.textContent=`${t.value*10} : ${100-t.value*10}`;}
-    if(t.dataset.lvk==="max_use"){const o=m.querySelector("[data-lvmu]");if(o)o.textContent=t.value+"%";}});
-  m.addEventListener("change",async e=>{const t=e.target;let body=null;
-    if(t.dataset.lvm!=null){const all=[...m.querySelectorAll("[data-lvm]")];body={members:all.filter(x=>x.checked).map(x=>x.dataset.lvm)};}
-    else if(t.dataset.lvk){const k=t.dataset.lvk;body={};body[k]=t.type==="checkbox"?t.checked:k==="share"?+t.value*10:k==="reserve_when"?t.value:+t.value;}
-    if(body){await act("/api/hs",body);lvTick();}});}
-document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("#lvb"))lvOpen();});
-lvTick();setInterval(lvTick,3000);
 /* ================= 工具 ================= */
 const TOOLS=[["轉檔",[["bg","🖥","後台狀態","現在在轉什麼、排隊什麼、中繼 SSD，可以取消"],["queue","☰","轉檔佇列","暫停、繼續、置頂、重試、全部轉完後關機"],["outs","▸","成品","播放、下載、重新轉檔"]]],
  ["顏色",[["cm","🎨","原廠色彩對標","用一支原廠轉好的影片，學 GoPro Fusion Studio 的顏色"]]],

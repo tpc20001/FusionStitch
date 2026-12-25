@@ -71,14 +71,17 @@ def state() -> dict:
         d_lv = dispatch.level()
     except Exception:
         pass
-    if d_lv is not None:
+    d_why = ""
+    if d_lv is not None:                   # 中央在管：只聽中央的，這邊原本的降速和握手都不算
+        own, level = 1.0, 1.0
         hs_lv = d_lv
-        hs_txt = f"🚦 效能調度：照中央分的份量 {d_lv * 100:.0f}%"
+        d_why = dispatch.why()
+        hs_txt = d_why + "（先停著）" if d_why else f"🚦 效能調度：照中央分的份量 {d_lv * 100:.0f}%"
     level = min(level, hs_lv)
     ui_lv, ui_txt = _ui_guard(now)
     st = {"mode": mode, "pct": pct, "level": min(level, ui_lv), "active": active, "idle_min": idle_min,
-          "idle": idle, "own": own, "hs": hs_txt if hs_lv < own - 0.001 else "", "ui": ui_txt, "ui_lv": ui_lv}
-    if ui_lv < level - 0.001:
+          "idle": idle, "own": own, "hs": hs_txt if hs_lv < own - 0.001 or d_why else "", "central": d_lv is not None, "ui": ui_txt, "ui_lv": ui_lv}
+    if ui_lv < level - 0.001 and not d_why:
         st["hs"] = ui_txt
     _cache.update(t=now, state=st)
     _priority(False)                       # 整個程式（含畫面）永遠維持一般優先；只有轉檔執行緒和 FFmpeg 調低
@@ -171,7 +174,11 @@ def pace(job=None):
             pass
     try:                                           # 🚦 中央叫這個動作先停（或卸載）：停在這一格等，中央不在了馬上放行
         import dispatch
-        dispatch.wait_while_held(job)
+        held = dispatch.wait_while_held(job)
+        if held > 0:                               # 停著的時間不是在做事：不算進休息、速度和剩餘時間
+            _tl.last = last = time.time()
+            now = last
+            _shift_clocks(job, held)
     except Exception:
         pass
     lv = level()
@@ -184,6 +191,31 @@ def pace(job=None):
     if rest > 0.002:
         time.sleep(rest)
         _tl.last = time.time()
+
+
+_hold_lock = threading.Lock()
+
+
+def _shift_clocks(job, held: float):
+    """停著的時間從「開始到現在」扣掉（剩餘時間、自動調校的速度才不會算錯）。同一支有好幾條在轉：只扣一次."""
+    with _hold_lock:
+        now = time.time()
+        done = getattr(job, "_hold_end", 0.0) if job is not None else 0.0
+        held = min(held, now - done)
+        if job is None or held <= 0.5:
+            return
+        job._hold_end = now
+        est = getattr(job, "est", None)
+        if est is not None and getattr(est, "t0", None):
+            est.t0 += held
+            if getattr(est, "finish", None):
+                est.finish += held
+    try:
+        import autotune
+        with autotune._L:
+            autotune._W["t0"] = min(now, autotune._W["t0"] + held)
+    except Exception:
+        pass
 
 
 def copy_rest(nbytes: int, seconds: float):
@@ -200,7 +232,7 @@ def label(st: dict | None = None) -> str:
     st = st or state()
     if st.get("hs"):
         return st["hs"]
-    if st["mode"] == "full":
+    if st.get("central") or st["mode"] == "full":
         return "全速"
     if st["mode"] == "manual":
         return f"降速 {st['pct']}%"

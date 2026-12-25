@@ -11,6 +11,7 @@
         D.pace('ai_brain', 這一小段花了幾秒)   # 照中央給的份量歇一下
     D.btn()                        # 「🚦」按鈕要的東西：{'mode','tip','dot','url'}（公版畫面的網址，只能看）
     D.poke()                       # 動作的狀態剛變（開始、做完）：馬上回報一次，不用等 5 秒
+    D.order(['dance', 'ai_brain']) # 手上有好幾種工作：照「效能調度」給的先後排（使用者在那邊把某個功能調高、按先做、按先停，這裡就會變）
 
 規矩（跟規格書一樣，寫死在這裡，三套才會一模一樣）：
   ・每 5 秒回報一次（中央說 2 秒就 2 秒）；所有動作都列，沒在跑的報 idle。
@@ -20,7 +21,7 @@
 import hashlib, hmac, json, os, re, socket, subprocess, threading, time, urllib.error, urllib.request
 
 SPEC = 3                                                                        # 公版第幾版（跟中央講的話、畫面、按鈕）
-REV = 2                                                                         # 這個檔第幾次修（2：SortCut 提的兩點——ctypes 型別只建一次；多張顯示卡時只認這三台的代號）
+REV = 3                                                                         # 這個檔第幾次修（3：每個功能單獨控制——tier()、rank()、order()、held()、reason()；2：ctypes 型別只建一次、多張顯示卡時只認這三台的代號）
 DEAD = 20.0                                                                     # 幾秒連不到中央就當它不在
 MACHINES = {'DESKTOP-797CHJD': '1060', 'THE_TOWER_3060': '3060', 'LAPTOP-ACTDRP6N': '4080'}
 COLORS = {'1060': '#22c55e', '3060': '#f97316', '4080': '#8b5cf6'}             # 共用規則 1：綠 1、橘 3、紫 4
@@ -102,6 +103,30 @@ class Dispatch:
         return True if self.mode() != 'central' else bool(self._a(aid).get('go', True))
 
     def unload(self, aid): return self.mode() == 'central' and bool(self._a(aid).get('unload'))
+
+    # ---- 每個功能單獨控制（REV 3）：使用者只在「效能調度」調，這裡只是把它說的話拿出來用 ----
+    def tier(self, aid):
+        """這個功能的順位：3 高／2 中／1 低（中央沒在管 → 2）."""
+        try: return max(1, min(3, int(self._a(aid).get('tier') or 2))) if self.mode() == 'central' else 2
+        except Exception: return 2
+
+    def rank(self, aid):
+        """這個功能在「這套軟體自己的功能」裡排第幾（1＝最先做；中央沒在管 → 99）."""
+        try: return int(self._a(aid).get('rank') or 99) if self.mode() == 'central' else 99
+        except Exception: return 99
+
+    def held(self, aid):
+        """使用者在效能調度按了「先停這個」（這時 go() 也會是 False）."""
+        return self.mode() == 'central' and bool(self._a(aid).get('hold'))
+
+    def reason(self, aid):
+        """這個功能現在不能跑的原因（給畫面上那一行字用；沒有原因回空字串）."""
+        return str(self._a(aid).get('why') or '')[:40] if self.mode() == 'central' else ''
+
+    def order(self, ids):
+        """手上有好幾種工作要做：照效能調度給的先後排好再回來（中央沒在管 → 原本的順序）。先做排最前面的那一種；每做完一小段再排一次."""
+        ids = list(ids)
+        return ids if self.mode() != 'central' else sorted(ids, key=lambda i: (self.rank(i), ids.index(i)))
 
     def share(self, aid):
         """這個動作可以用那台顯示卡幾 %。保底時＝safe_cap ÷（同一台有接上的軟體數）；自己另有舊的保底做法（budget.json）的照舊的，不用這個數."""

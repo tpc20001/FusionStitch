@@ -2540,7 +2540,7 @@ class QueuePage(QWidget):
         self.after.currentIndexChanged.connect(lambda: set_cfg("after_queue", self.after.currentData()))
         top.addWidget(self.after)
         l.addLayout(top)
-        # ⚙ 設定（中繼、成品、速度、握手、改名）收成一區，預設收合
+        # ⚙ 設定（中繼、成品、速度、效能調度、改名）收成一區，預設收合
         self.set_btn = QPushButton(); self.set_btn.setCheckable(True); self.set_btn.setObjectName("setfold")
         self.set_btn.setStyleSheet("QPushButton#setfold{text-align:left;padding:6px 10px;border:1px solid #252c35;border-radius:8px;background:#121821}"
                                    "QPushButton#setfold:checked{background:#16222e}")
@@ -2567,27 +2567,13 @@ class QueuePage(QWidget):
         l.addLayout(route)
         self.route_lab = QLabel(""); self.route_lab.setObjectName("sub")
         l.addWidget(self.route_lab)
-        # ⚡ 轉檔速度（降速）
+        # ⚡ 轉檔速度：只顯示（先後、份量、停不停都在「效能調度」調）
         pr = QHBoxLayout()
-        lab = QLabel("⚡ 轉檔速度"); pr.addWidget(lab)
-        self.pace_mode = QComboBox()
-        for k_, t_ in (("full", "🚀 全速"), ("smart", "🧠 智慧降速（有人在用電腦時才降）"), ("manual", "🐢 固定降速")):
-            self.pace_mode.addItem(t_, k_)
-        i_ = self.pace_mode.findData(str(cfg("pace_mode") or "full"))
-        self.pace_mode.setCurrentIndex(max(0, i_))
-        self.pace_mode.currentIndexChanged.connect(lambda _i: self._pace_set(mode=self.pace_mode.currentData()))
-        pr.addWidget(self.pace_mode)
-        self.pace_slider = QSlider(Qt.Horizontal); self.pace_slider.setRange(2, 20)   # ×5 %
-        self.pace_slider.setValue(max(2, min(20, int(cfg("pace_pct") or 60) // 5)))
-        self.pace_slider.setFixedWidth(220)
-        self.pace_slider.valueChanged.connect(lambda v: self.pace_val.setText(f"{v * 5}%"))
-        self.pace_slider.sliderReleased.connect(lambda: self._pace_set(pct=self.pace_slider.value() * 5))
-        pr.addWidget(self.pace_slider)
-        self.pace_val = QLabel(f"{self.pace_slider.value() * 5}%"); self.pace_val.setFixedWidth(44); pr.addWidget(self.pace_val)
+        pr.addWidget(QLabel("⚡ 轉檔速度"))
         self.pace_now = QLabel(""); self.pace_now.setObjectName("sub"); pr.addWidget(self.pace_now)
         pr.addStretch(1)
         l.addLayout(pr)
-        # 🚦 效能調度（公版 v3）：中央網址、金鑰、哪台電腦、測試；公版按鈕放在原本 Lv／效能上限這一區
+        # 🚦 效能調度（公版 v3）：中央網址、金鑰、哪台電腦、測試；公版按鈕在原本 Lv／效能上限的位置
         dr = QHBoxLayout()
         try:
             import dispatch as _dsp
@@ -2621,64 +2607,6 @@ class QueuePage(QWidget):
         self.dsp_test.clicked.connect(self._dsp_test)
         self.dsp_def.clicked.connect(self._dsp_default)
         l.addLayout(dr)
-        # 🤝 跟 SortCut 握手（分配拉桿兩邊共用）——連不到中央／沒設定時的保底
-        hr = QHBoxLayout()
-        self.hs_on = QCheckBox("🤝 握手（SortCut、ComfyRemote）"); self.hs_on.setChecked(cfg("hs_on") is not False)
-        self.hs_on.setToolTip("同一台電腦上的 SortCut 也在轉檔時，兩邊照下面的比例分電腦的效能；對方閒著時這邊全速")
-        self.hs_on.toggled.connect(lambda v: self._hs_act(on=bool(v))); hr.addWidget(self.hs_on)
-        hr.addWidget(QLabel("分配"))
-        self.hs_share = QSlider(Qt.Horizontal); self.hs_share.setRange(1, 9); self.hs_share.setFixedWidth(160)
-        self.hs_share.setToolTip("兩邊都在轉檔時：FusionStitch 拿幾成（拉到 4 ＝ 40 : 60）。SortCut 那邊拉也一樣，最後拉的為準")
-        self.hs_share.valueChanged.connect(lambda v: self.hs_share_lab.setText(f"FusionStitch {v * 10} : {100 - v * 10} {self._hs_other}"))
-        self.hs_share.sliderReleased.connect(lambda: self._hs_act(share=self.hs_share.value() * 10))
-        hr.addWidget(self.hs_share)
-        self._hs_other = "SortCut"
-        self.hs_share_lab = QLabel(""); self.hs_share_lab.setFixedWidth(180); hr.addWidget(self.hs_share_lab)
-        self.hs_res_on = QCheckBox("留給你"); self.hs_res_on.setToolTip("你在用電腦（2 分鐘內動過鍵盤滑鼠）時，大家合起來只用剩下的（預設留 10%：FusionStitch、SortCut 各 45%）；沒人用 → 全力跑")
-        self.hs_res_on.toggled.connect(lambda v: self._hs_act(reserve_on=bool(v))); hr.addWidget(self.hs_res_on)
-        self.hs_res = QSpinBox(); self.hs_res.setRange(0, 80); self.hs_res.setSingleStep(10); self.hs_res.setSuffix("%")
-        self.hs_res.editingFinished.connect(lambda: self._hs_act(reserve=self.hs_res.value())); hr.addWidget(self.hs_res)
-        hr.addWidget(QLabel("優先"))
-        self.hs_prio = QSpinBox(); self.hs_prio.setRange(0, 10); self.hs_prio.setToolTip("比對方大 → 這邊先跑、對方讓路（預設 5 ＝ 一樣，照分配）")
-        self.hs_prio.editingFinished.connect(lambda: self._hs_act(prio=self.hs_prio.value())); hr.addWidget(self.hs_prio)
-        self.hs_boost = QPushButton("⏩ 這邊先跑 1 小時"); self.hs_boost.clicked.connect(lambda: self._hs_act(boost=0 if self._hs_boosting else 1))
-        hr.addWidget(self.hs_boost)
-        self._hs_boosting = False
-        from PySide6.QtWidgets import QToolButton, QMenu
-        self.hs_mem = QToolButton(); self.hs_mem.setText("✅ 參與"); self.hs_mem.setPopupMode(QToolButton.InstantPopup)
-        self.hs_mem.setToolTip("這台電腦有哪些程式參與分配（沒在這台跑的不要勾）")
-        self.hs_mem_menu = QMenu(self.hs_mem); self.hs_mem.setMenu(self.hs_mem_menu)
-        self.hs_mem_menu.aboutToShow.connect(self._hs_mem_fill); hr.addWidget(self.hs_mem)
-        self.hs_hdd = QCheckBox("💽 硬碟輪流"); self.hs_hdd.setChecked(True)
-        self.hs_hdd.setToolTip("握手第 7 版：兩個程式同時大量讀寫同一顆傳統硬碟（HDD）時輪流用（讀寫頭不來回跳，兩邊都比較快）")
-        self.hs_hdd.toggled.connect(lambda v: self._hs_act(hdd_turns=bool(v))); hr.addWidget(self.hs_hdd)
-        hr.addStretch(1)
-        l.addLayout(hr)
-        mr = QHBoxLayout()                                   # 🔝 最多用到幾 %（最高 95：留 5% 給電腦，不會整台卡死）
-        mr.addWidget(QLabel("🔝 FusionStitch 最多用到"))
-        self.mu_sl = QSlider(Qt.Horizontal); self.mu_sl.setRange(6, 19); self.mu_sl.setFixedWidth(220)
-        self.mu_sl.setToolTip("轉檔最多用電腦的幾 %（30～95%）。最高 95%：至少留 5%，畫面、關程式都還按得動")
-        import hsbridge as _hsb
-        self.mu_sl.setValue(_hsb.max_use() // 5)
-        self.mu_lab = QLabel(f"{_hsb.max_use()}%"); self.mu_lab.setFixedWidth(50)
-        self.mu_sl.valueChanged.connect(lambda v: self.mu_lab.setText(f"{v * 5}%"))
-        self.mu_sl.sliderReleased.connect(lambda: self._hs_act(max_use=self.mu_sl.value() * 5))
-        mr.addWidget(self.mu_sl); mr.addWidget(self.mu_lab)
-        self.mu_only = QCheckBox("☑ 只聽這個拉桿（不跟別的程式分配、不讓路）")
-        self.mu_only.setChecked(bool(cfg("max_only")))
-
-        def _mu_only(v):
-            self._hs_act(max_only=bool(v))
-            for w_ in ("hs_on", "hs_share", "hs_share_lab", "hs_res_on", "hs_res", "hs_prio", "hs_boost", "hs_mem"):
-                if getattr(self, w_, None) is not None:
-                    getattr(self, w_).setEnabled(not v)
-        self.mu_only.toggled.connect(_mu_only)
-        mr.addWidget(self.mu_only); mr.addStretch(1)
-        QTimer.singleShot(0, lambda: [getattr(self, w_).setEnabled(not self.mu_only.isChecked()) for w_ in
-                                      ("hs_on", "hs_share", "hs_share_lab", "hs_res_on", "hs_res", "hs_prio", "hs_boost", "hs_mem")
-                                      if getattr(self, w_, None) is not None])
-        l.addLayout(mr)
-        self.hs_now = QLabel(""); self.hs_now.setObjectName("sub"); self.hs_now.setWordWrap(True); l.addWidget(self.hs_now)
         self.df_on = QCheckBox("✅ 原檔資料夾轉完自動改名（20261121 → 20261121-FS DONE）")
         self.df_on.setToolTip("日期資料夾裡的影片全部轉好、沒有失敗才改；只改最外層的日期資料夾，100GBACK／100GFRNT 和影片檔名都不動，不刪任何檔案")
         self.df_on.setChecked(cfg("src_done_rename") is not False)
@@ -2695,7 +2623,6 @@ class QueuePage(QWidget):
         def _fold(v):
             self.qset.setVisible(v); set_cfg("q_set_open", bool(v)); self._set_txt()
         self.set_btn.toggled.connect(_fold)
-        self._hs_busy = False
         self._pace_ui()
         try:
             import batch_panel
@@ -2728,25 +2655,11 @@ class QueuePage(QWidget):
         self.table.itemSelectionChanged.connect(self.refresh)
         self._ids = []
 
-    def _pace_set(self, mode=None, pct=None):
-        if mode:
-            set_cfg("pace_mode", mode)
-        if pct:
-            set_cfg("pace_pct", int(pct))
-        try:
-            import pace
-            pace._cache["t"] = 0
-            core.log(f"pace: {pace.label()}")
-        except Exception:
-            pass
-        self._pace_ui()
-
     def _set_txt(self):
         """⚙ 設定 收合時的一行摘要."""
         try:
             relay = (self.cache_edit.text().strip() or "不使用")
-            hs = f"握手 Lv{self.hs_now.text().split('Lv')[1].split(' ')[0]}" if "Lv" in self.hs_now.text() else ("握手 開" if self.hs_on.isChecked() else "握手 關")
-            txt = (f"{'▾' if self.set_btn.isChecked() else '▸'} ⚙ 設定　中繼 {relay} · 速度 {self.pace_mode.currentText()} · {hs}"
+            txt = (f"{'▾' if self.set_btn.isChecked() else '▸'} ⚙ 設定　中繼 {relay} · 速度 {self._pace_txt}"
                    f" · 改名 {'開' if self.df_on.isChecked() else '關'}")
             if self.set_btn.text() != txt:
                 self.set_btn.setText(txt)
@@ -2809,79 +2722,12 @@ class QueuePage(QWidget):
                 QTimer.singleShot(250, lambda: poll(n + 1))
         QTimer.singleShot(250, poll)
 
-    def _hs_act(self, **kw):
-        if getattr(self, "_hs_busy", False):
-            return
-        try:
-            import hsbridge
-            r = hsbridge.act(kw)
-            if hasattr(self.main, "toast"):
-                self.main.toast(r.get("message", ""))
-        except Exception as e:
-            core.log(f"handshake ui: {e}")
-        self._pace_ui()
-
-    def _hs_mem_fill(self):
-        try:
-            import hsbridge
-            st = hsbridge.status()
-        except Exception:
-            return
-        m = self.hs_mem_menu; m.clear()
-        mem = st.get("members")
-        for a in st.get("apps") or []:
-            act = m.addAction(a); act.setCheckable(True); act.setChecked(mem is None or a in mem)
-
-            def tog(_c, a=a):
-                cur = [x.text() for x in m.actions() if x.isCheckable() and x.isChecked()]
-                self._hs_act(members=cur)
-            act.toggled.connect(tog)
-
-    def _hs_ui(self):
-        try:
-            import hsbridge
-            st = hsbridge.status()
-        except Exception as e:
-            self.hs_now.setText(f"握手：{e}")
-            return
-        self._hs_busy = True
-        try:
-            self._hs_other = st.get("other") or "SortCut"
-            self.hs_on.setChecked(bool(st["on"]))
-            if not self.hs_share.isSliderDown():
-                self.hs_share.setValue(max(1, min(9, int(round((st.get("share") or 50) / 10)))))
-            self.hs_share_lab.setText(f"FusionStitch {self.hs_share.value() * 10} : {100 - self.hs_share.value() * 10} {self._hs_other}")
-            self.hs_res_on.setChecked(bool(st.get("reserve_on")))
-            if hasattr(self, "hs_hdd"):
-                self.hs_hdd.setChecked(st.get("hdd_turns") is not False)
-            if not self.hs_res.hasFocus():
-                self.hs_res.setValue(int(st.get("reserve") or 0))
-            if not self.hs_prio.hasFocus():
-                self.hs_prio.setValue(int(st.get("prio") or 5))
-            left = st.get("boost_until", 0) - time.time()
-            self._hs_boosting = left > 0
-            self.hs_boost.setText(f"取消先跑（剩 {int(left // 60) + 1} 分）" if left > 0 else "⏩ 這邊先跑 1 小時")
-            P = st.get("peers") or []
-            who = "、".join(f"{p.get('name')} V{p.get('ver')}（{p.get('what') or '閒著'}）" for p in P) or "沒看到 SortCut"
-            M = {"alone": "照常跑", "lead": "這邊先跑", "yield": "讓對方先", "split": "照分配"}
-            txt = (f"　Lv{st.get('lv')} · {who} · {M.get(st.get('mode'), st.get('mode'))}：{st.get('why', '')}"
-                   + (f" · {st.get('hdd_why')}" if st.get("hdd_wait") else "") + f" · 規則第 {st.get('rules')} 版")
-            self.hs_now.setText(txt if st["on"] else "　握手關著（兩邊各跑各的）")
-            self.hs_now.setToolTip((st.get("err") or "") + ("\n" if st.get("err") else "") +
-                                   f"這邊的規則第 {st.get('rules_own')} 版；用的是{'對方提供的較新版' if st.get('rules_from') == 'lib' else '自己的'}。"
-                                   + (f"\n分配最後由 {st.get('policy_by')} 改" if st.get("policy_by") else ""))
-            self.hs_now.setStyleSheet("color:#ffb347" if st.get("mode") in ("yield", "split") else "")
-        finally:
-            self._hs_busy = False
-
     def _pace_ui(self):
         try:
             import pace
             st = pace.state()
-            on = st["mode"] != "full"
-            self.pace_slider.setEnabled(on)
-            self.pace_val.setEnabled(on)
-            self.pace_now.setText("　現在：" + pace.label(st))
+            self._pace_txt = pace.label(st)
+            self.pace_now.setText("　現在：" + self._pace_txt)
             self.pace_now.setStyleSheet("color:#ffb347" if st["level"] < 0.999 else "color:#45d483")
         except Exception:
             pass
@@ -2891,8 +2737,6 @@ class QueuePage(QWidget):
                 self.dsp_now.setText("　" + dispatch.btn().get("tip", ""))
             except Exception:
                 pass
-        if hasattr(self, "hs_now"):
-            self._hs_ui()
         if hasattr(self, "set_btn"):
             self._set_txt()
 
@@ -3087,14 +2931,20 @@ class QueuePage(QWidget):
         n_act = sum(1 for j in js if j.status in ("queued", "running"))
         run = q.running()
         waiting = getattr(q, "waiting_schedule", False) and not run
+        try:
+            import dispatch
+            held = dispatch.why() if n_act else ""      # 🚦 被效能調度停著的原因
+        except Exception:
+            held = ""
         retry = next((x for x in js if x.status == "queued" and (getattr(x, "not_before", 0) or 0) > time.time()), None)
-        self.summary.setText((f"轉檔中：{run.title} · {run.engine_desc} · {run.detail}" if run else
+        self.summary.setText((held + "（先停著，放行後自己接著轉）" if held else
+                              f"轉檔中：{run.title} · {run.engine_desc} · {run.detail}" if run else
                               ("等待轉檔時段（設定 → 轉檔時段）" if waiting else
                                f"#{retry.id} 等待自動重試：{retry.message[:80]}" if retry else "閒置"))
                              + (f" · 還有 {n_act - (1 if run else 0)} 個排隊" if n_act > 1 else ""))
         sel = self.selected()
         j = q.get(sel[0]) if sel else run
-        self.detail.setText(f"#{j.id} {j.title}：{j.message}" if j else "")
+        self.detail.setText(f"#{j.id} {j.title}：{(getattr(j, 'd_why', '') if j.status == 'running' else '') or j.message}" if j else "")
         try:
             import staging
             st = staging.status_text() if cfg("cache_dir") else ""

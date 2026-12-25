@@ -1,0 +1,2 @@
+# 公版客戶端要一字不差（換行也不能變）
+app/sched_client.py -text

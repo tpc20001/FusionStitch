@@ -161,6 +161,9 @@ def _uses_footage(job) -> bool:
 def _hdd_wait(paths) -> list:
     """🤝 第 7 版握手：別的程式正在用的傳統硬碟（輪到它）→ 回那些磁碟代號（這邊能等的複製先等）."""
     try:
+        import dispatch
+        if dispatch.central():                 # 🚦 中央在管：握手不插手
+            return []
         import hsbridge
         w = set(hsbridge.decide().get("hdd_wait") or [])
     except Exception:
@@ -610,7 +613,13 @@ def _copy_round():
         core.log(f"relay plan: {e}", "job_log.txt")
     if root() is None:
         return
-    _prefetch_one()
+    try:
+        import dispatch
+        held = dispatch.hold()             # 🚦 效能調度停著：下一支先不要複製（做好的成品照樣搬到成品資料夾）
+    except Exception:
+        held = False
+    if not held:
+        _prefetch_one()
     _cleanup()
 
 

@@ -635,11 +635,6 @@ def queue_state() -> dict:
     except Exception:
         pst = None
     try:
-        import hsbridge
-        hst = hsbridge.status()
-    except Exception:
-        hst = None
-    try:
         afin = all_finish(list(q.jobs) if q else [])
     except Exception:
         afin = None
@@ -654,7 +649,7 @@ def queue_state() -> dict:
             b["src"] = donefolder.batch_src(b.get("folder") or "")
     except Exception:
         pass
-    return {"pace": pst, "hs": hst, "all_finish": afin, "donefolder": dfs, "relay_use": ru, "batches": bs["batches"], "drives": bs["drives"], "jobs": jobs_, "after": core.cfg("after_queue") or "none", "relay": relay,
+    return {"pace": pst, "all_finish": afin, "donefolder": dfs, "relay_use": ru, "batches": bs["batches"], "drives": bs["drives"], "jobs": jobs_, "after": core.cfg("after_queue") or "none", "relay": relay,
             "cache_dir": core.cfg("cache_dir") or "", "cache_dir2": core.cfg("cache_dir2") or "",
             "dest": core.cfg("out_folder") if core.cfg("out_folder_mode") == "custom" else ""}
 
@@ -1054,11 +1049,17 @@ def why_not_full(d: dict, g: dict, drives: list, q) -> list:
     if phs and all(p in ("prep", "finish", "copy") for p in phs):
         out.append({"lv": "info", "t": "現在是轉檔前的準備（對齊、分析顏色、聲音）或收尾（合併、寫 360 資訊），這幾步大多一次只用一個 CPU 核心或在等硬碟，本來就不會跑滿；進到「轉檔」階段才會用到顯示卡。"})
     try:
+        import dispatch
         import hsbridge
-        hd = hsbridge.decide()
+        lv_d = dispatch.level()
+        if dispatch.why():
+            out.append({"lv": "warn", "t": dispatch.why() + "：轉檔停在原地等，在「效能調度」放行就會自己接著轉。"})
+        elif lv_d is not None and lv_d < 0.99:
+            out.append({"lv": "info", "t": f"🚦 效能調度分給 360 轉檔的份量是 {lv_d * 100:.0f}%。要改請到「效能調度」那一頁調順位。"})
+        hd = {} if lv_d is not None else hsbridge.decide()
         cap = hd.get("cpu_cap")
         if cap is not None and float(cap) < 80:
-            out.append({"lv": "warn", "t": f"🤝 效能分配限制：現在只讓 FusionStitch 用 {float(cap):.0f}%（{hd.get('why', '')}）。右上角 Lv 按一下可以調「最多用到」。"})
+            out.append({"lv": "warn", "t": f"🤝 效能分配限制：現在只讓 FusionStitch 用 {float(cap):.0f}%（{hd.get('why', '')}）。這是連不到「效能調度」（或它關著）時的保底。"})
         elif cap is not None and float(cap) < 99:
             out.append({"lv": "info", "t": f"🤝 上限設在 {float(cap):.0f}%：只是讓轉檔每分鐘多休息約 {100 - float(cap):.0f}%，不是現在只跑一半的原因（原因看下面）。"})
     except Exception:
@@ -1927,19 +1928,8 @@ def handle(method: str, path: str, query: dict, body: dict, remote) -> tuple:
                 return J({"ok": True, "message": "失敗的搬到 fail、資料夾照樣改名：" + ("開" if body.get("fail") else "關")})
             core.set_cfg("src_done_rename", bool(body.get("on")))
             return J({"ok": True, "message": "原檔資料夾轉完自動改名：" + ("開" if body.get("on") else "關")})
-        if path == "/api/hs":
-            import hsbridge
-            return J(hsbridge.act(body))
-        if path == "/api/pace":
-            if body.get("mode") in ("full", "manual", "smart"):
-                core.set_cfg("pace_mode", body["mode"])
-            if body.get("pct") is not None:
-                core.set_cfg("pace_pct", max(10, min(100, int(body["pct"]))))
-            import pace
-            pace._cache["t"] = 0
-            st = pace.state()
-            core.log(f"pace: {pace.label(st)}")
-            return J({"ok": True, "message": "轉檔速度：" + pace.label(st)})
+        if path in ("/api/hs", "/api/pace"):         # 🚦 V2.94.0：先後、份量只在「效能調度」調，這邊只顯示
+            return J({"ok": False, "message": "這個改到「效能調度」調了：按 🚦"})
         if path == "/api/batch/action":
             import batches
             return J(batches.action([str(x) for x in (body.get("ids") or [])], str(body.get("action") or "")))

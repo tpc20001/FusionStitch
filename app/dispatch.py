@@ -3,7 +3,9 @@
 公版客戶端 sched_client.py 是從 TikLive 照抄的（一字不改）；這個檔只做 FusionStitch 自己的部分：
   ・設定：sched_urls（中央網址，照順序試）、sched_key（金鑰，只存在本機 settings.json）、sched_machine（看不出是哪台才用）
   ・整套只有一個 Dispatch（D()）；動作只有一個 'stitch'（360 轉檔；有用顯示卡接縫報 compute，否則 encode）
-  ・開始一支之前 gate_new()（中央點頭才開）；轉的時候每格 pace 裡看 go()／pace()；份量用 share／cpu_share
+  ・開始一支之前 gate_new()（中央點頭才開）；轉的時候每格看 go()；份量用 share／cpu_share
+  ・被停著：停在那一格等、照實報 wait；超過 10 分鐘或中央要卸 → 放回排隊把顯示卡讓出來（不算失敗）
+  ・舊的 Lv／上限／優先畫面 V2.94.0 拿掉了（ui 3）：先後、份量、停不停只有「效能調度」能調，這邊只顯示
   ・不是照中央的時候（沒設定、連不到、總開關關著）一律放行，照原本的握手（app_handshake）跑 —— 絕不卡死
 隱私：金鑰、帶 #v= 的網址不寫進 LOG、回報、試算表；note 只放數字（第幾支、幾倍速）。
 """
@@ -65,6 +67,7 @@ def _actions() -> list:
     except Exception:
         kind = "encode"
     a = {"id": ACT, "label": "360 轉檔", "kind": kind, "state": "idle"}
+    held = hold()
     if run:
         done = sum(1 for j in js if j.status == "done" and j.id in _S["seen"])
         n = done + len(run) + len(queued)
@@ -77,7 +80,7 @@ def _actions() -> list:
                 note += f" {float(j0.fps) / src:.1f} 倍速"
         except Exception:
             pass
-        a.update(state="run", prog=max(0, min(100, prog)), note=note)
+        a.update(state="wait" if held else "run", prog=max(0, min(100, prog)), note=note)
     elif _wanting():
         a["state"] = "wait"
     return [a]
@@ -97,22 +100,51 @@ def _sys():
         return None
 
 
-def D():
-    """唯一的 Dispatch（還沒建好回 None：建的時候要問 nvidia-smi 是哪張卡，放在背景做）."""
-    if _S["d"] is None and not _S["starting"]:
-        _S["starting"] = True
+def _old_ones(keep=None) -> list:
+    """熱更新前那一版留下來、還在回報的 Dispatch（背景線的名字就叫 Dispatch）."""
+    out = []
+    for th in threading.enumerate():
+        if th.name == "Dispatch":
+            o = getattr(getattr(th, "_target", None), "__self__", None)
+            if o is not None and o is not keep and getattr(o, "app", "") == APP:
+                out.append(o)
+    return out
 
-        def mk():
-            try:
-                import sched_client as SC
-                d = SC.Dispatch(app=APP, ver="V" + core.APP_VERSION, urls=urls(), key=str(core.cfg("sched_key") or ""),
-                                actions=_actions, machine=str(core.cfg("sched_machine") or "") or None, sys_fn=_sys,
-                                old_ui_removed=False)          # 舊的 Lv／效能上限畫面還在（等調度 App 最下面那一行變 ✔ 才拿掉）
-                _S["d"] = d.start()
-            except Exception as e:
-                core.log(f"dispatch: {type(e).__name__}")
-            finally:
-                _S["starting"] = False
+
+def _make(old=None):
+    import sched_client as SC
+    d = SC.Dispatch(app=APP, ver="V" + core.APP_VERSION, urls=urls(), key=str(core.cfg("sched_key") or ""),
+                    actions=_actions, machine=str(core.cfg("sched_machine") or "") or getattr(old, "machine", "") or None,
+                    sys_fn=_sys, old_ui_removed=True)      # 舊的 Lv／效能上限畫面都拿掉了 → 回報 ui 3
+    if old is not None and old.key == d.key:               # 熱更新：先沿用上一次的回答，中間不會有幾秒當成「沒在管」
+        d.r, d.ok_t, d.url, d.acked = old.r, old.ok_t, old.url if old.url in d.urls else "", dict(old.acked)
+        d.peers, d.safe = list(old.peers), old.safe
+    _S["d"] = d.start()
+    for o in _old_ones(keep=d):                            # 整套只能有一個在回報：舊的停掉
+        o.stop()
+
+
+def D():
+    """唯一的 Dispatch（第一次建要問 nvidia-smi 是哪張卡，放在背景做；還沒建好回 None）."""
+    d = _S["d"]
+    if d is not None and not d._stop:
+        return d
+    with _S["lock"]:
+        if _S["starting"]:
+            return _S["d"]
+        _S["starting"] = True
+    old = next(iter(_old_ones(keep=d)), None) or d
+
+    def mk():
+        try:
+            _make(old)
+        except Exception as e:
+            core.log(f"dispatch: {type(e).__name__}")
+        finally:
+            _S["starting"] = False
+    if old is not None and old.machine:                    # 已經知道是哪台：很快，直接建好
+        mk()
+    else:
         threading.Thread(target=mk, daemon=True, name="dispatch-init").start()
     return _S["d"]
 
@@ -165,34 +197,57 @@ def level():
 
 
 def hold() -> bool:
-    """中央叫這個動作先停（go False）或卸載：轉檔停在這一格等."""
-    if not central():
-        return False
+    """中央說這個動作現在不能跑（使用者按了「先停」、或要先讓別的）：轉檔停在原地等."""
     d = _S["d"]
     try:
-        return (not d.go(ACT)) or d.unload(ACT)
+        return d is not None and not d.go(ACT)
+    except Exception:
+        return False
+
+
+def why() -> str:
+    """現在不能跑的原因（畫面顯示用的一句話）；沒有被停著回空字串."""
+    if not hold():
+        return ""
+    try:
+        return "🚦 " + (_S["d"].reason(ACT) or "效能調度要這邊先等一下")
+    except Exception:
+        return "🚦 效能調度要這邊先等一下"
+
+
+HOLD_RELEASE_S = 600      # 停超過 10 分鐘：把顯示卡讓出來
+
+
+def must_release(held_s: float) -> bool:
+    """停著的這一支要不要把顯示卡還出來（放回排隊，放行後從做好的段接著轉）：
+    中央說要卸（別的功能要整張卡），或已經停超過 10 分鐘."""
+    try:
+        return hold() and (held_s >= HOLD_RELEASE_S or (held_s >= 2 and _S["d"].unload(ACT)))
     except Exception:
         return False
 
 
 def wait_while_held(job=None):
-    """每一格都會叫：中央叫停就停在這裡（安全：只是暫停這一格），最多每 0.5 秒看一次；中央不在了馬上放行."""
+    """轉檔每一格都會叫：中央叫停就停在這一格等，放行（或中央不在了）馬上接著跑.
+    取消、暫停、這一支被換掉的時候會離開。回停了幾秒."""
     if not hold():
-        return
-    _want(True)
-    try:
-        D().poke()
-    except Exception:
-        pass
+        return 0.0
+    tok = getattr(job, "_attempt", None)
     t0 = time.time()
+    poke()                                     # 馬上告訴中央：這邊停下來等了
+    if job is not None:
+        job.throttled = True                   # 停過的這一支不拿來學「平常的速度」
     while hold():
-        if job is not None and (getattr(job, "cancel", False) or getattr(job, "pause", False)):
-            break
-        time.sleep(0.5)
-        _want(True)
-        if time.time() - t0 > 3600:
-            break
-    _want(False)
+        if job is not None:
+            if getattr(job, "cancel", False) or getattr(job, "pause", False) or getattr(job, "_attempt", None) is not tok:
+                break
+            m = int((time.time() - t0) // 60)
+            job.detail = why() + (f"（停了 {m} 分鐘）" if m else "")     # 畫面那一行寫原因；接著轉時會自己換回來
+            job.d_parked = time.time()         # 有拿著顯示卡在等（佇列看這個決定要不要放回排隊）
+        time.sleep(0.25)
+    held = time.time() - t0
+    poke()
+    return held
 
 
 def poke():
