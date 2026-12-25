@@ -39,7 +39,7 @@ for f, words in {"app.py": ("hsbridge.act", "max_use", "hs_prio", "hs_share", "p
     left = [w for w in words if w in SRC[f]]
     ck(f"{f} 沒有可以調 Lv／上限／優先的地方", not left, str(left or ""))
 
-C = {"enabled": True, "go": True, "unload": False, "share": 100, "hold": False, "why": "", "up": True, "log": []}
+C = {"cpu": 100, "enabled": True, "go": True, "unload": False, "share": 100, "hold": False, "why": "", "up": True, "log": []}
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -52,7 +52,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(503); self.end_headers(); return
         C["log"].append(rep)
         a = {k: C[k] for k in ("go", "unload", "share", "hold", "why")}
-        b = json.dumps({"ok": True, "enabled": C["enabled"], "cpu_share": 100, "next_s": 2,
+        b = json.dumps({"ok": True, "enabled": C["enabled"], "cpu_share": C["cpu"], "next_s": 2, 
                         "actions": {"stitch": {**a, "tier": 2, "rank": 1}}}).encode()
         self.send_response(200); self.end_headers(); self.wfile.write(b)
 
@@ -73,6 +73,10 @@ import hsbridge                                  # noqa: E402
 import jobs                                      # noqa: E402
 import pace                                      # noqa: E402
 
+import subprocess                                # noqa: E402
+import cpucap                                    # noqa: E402
+import psutil                                    # noqa: E402
+NC = os.cpu_count() or 1
 F = {}                                            # 每一支做到第幾格（當作硬碟上做好的段）
 
 
@@ -145,11 +149,34 @@ ck("停太久（10 分鐘）：放回排隊", until(lambda: j.status == "queued"
 C.update(go=True, hold=False, why="")
 ck("停太久之後放行：自己繼續", until(lambda: j.status == "running"))
 C.update(share=30)
-ck("份量跟著中央變", until(lambda: (pace._cache.update(t=0) or abs(pace.state()["level"] - 0.3) < 0.01)))
+ck("份量跟著中央變（顯示卡）", until(lambda: (pace._cache.update(t=0) or abs(pace.state()["level"] - 0.3) < 0.01)))
 d0 = dispatch._S["d"]                             # 熱更新：新的模組建新的，舊的要停
 dispatch._S["d"] = None
 d1 = dispatch.D()
 ck("熱更新：只剩一個在回報、沒有空窗", d1 is not d0 and d0._stop and dispatch.central())
+# ---- CPU：整套真的擋住、照實回報、不留殘留
+core.settings()["stuck_minutes"] = 30              # （假的轉檔沒有進度數字：上面測完「不算卡住」就放寬）
+cpucap.MINE = ("ffmpeg", "ffprobe", "python")      # 測試用 python 假裝 FFmpeg
+burn = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(NC)]
+C.update(cpu=50, share=100)
+ck("CPU：照分到的核心數擋", until(lambda: (cpucap.tick(), time.sleep(0.3), (cpucap._S["cores"] or NC) == cpucap.cores_for(50, NC) and dispatch.cpu_share() == 50)[-1], 20), str(cpucap._S["cores"]))
+for _ in range(4):
+    time.sleep(1.5)
+    cpucap.tick()
+lim = cpucap.cores_for(50, NC) / NC * 100
+ck("CPU：子程式全力跑也沒超過（每個核心都想吃滿）", cpucap.use() is not None and lim * 0.6 < cpucap.use() <= lim + 6, f"{NC} 核心，用 {cpucap.use()}%／上限 {lim:.0f}%")
+ck("CPU：回報 use.cpu", until(lambda: abs((C["log"][-1].get("use") or {}).get("cpu", -99) - cpucap.use()) < 1))
+pace._cache["t"] = 0
+ck("CPU：擋住了就不用再歇第二次", dispatch.level() > 0.99 or lim > 50, str(dispatch.level()))
+C["cpu"] = 100
+ck("CPU：放寬後全部核心都還回來", until(lambda: (cpucap.tick(), time.sleep(0.3), len(psutil.Process().cpu_affinity()) == NC and len(psutil.Process(burn[0].pid).cpu_affinity()) == NC)[-1], 20))
+for b_ in burn:
+    b_.kill()
+if os.name == "nt":
+    code = ("import sys,subprocess,os;sys.path.insert(0,%r);import cpucap;"
+            "p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);print(cpucap.tie(p.pid),p.pid,flush=True);os._exit(3)") % os.path.join(ROOT, "app")
+    o_ = subprocess.run([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, timeout=30).stdout.split()[-2:]
+    ck("主程式當掉：FFmpeg 跟著結束", o_[0] == "True" and until(lambda: not psutil.pid_exists(int(o_[1])), 8), " ".join(o_))
 C.update(enabled=False, go=False)
 hsbridge.no_new = lambda: False
 ck("總開關關著：照原本的方式跑（降速 20%）", until(lambda: dispatch.mode() == "view") and not dispatch.hold()

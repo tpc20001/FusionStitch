@@ -4180,6 +4180,8 @@ class MainWindow(QMainWindow):
             core.log(f"srcrec: {e}")
         try:
             import sched_client         # 🚦 效能調度（公版 v3）：在畫面執行緒先載入（背景執行緒不要第一次 import）
+            import cpucap               # 🚦 CPU 份量用核心數擋住、回報實際用量、FFmpeg 跟主程式一起結束
+            cpucap.start()
             import dispatch
             dispatch.D()                # 唯一的 Dispatch；沒設定網址和金鑰就不回報、照原本的握手跑
         except Exception as e:

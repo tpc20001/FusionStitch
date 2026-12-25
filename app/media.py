@@ -175,6 +175,16 @@ def _safe() -> bool:
         return False
 
 
+def _tie(p):
+    """轉檔的 FFmpeg 一開就綁在主程式上：主程式不在了它也結束."""
+    try:
+        import cpucap
+        cpucap.tie(p.pid)
+    except Exception:
+        pass
+    return p
+
+
 def popen_bigpipe_in(cmd: list, creationflags=0) -> subprocess.Popen:
     """Windows：送給壓縮器的 stdin 用 64 MB 的管線：寫一張畫面（4K 10-bit 約 50 MB）可以一口氣放進去，
     不用一小塊一小塊等 ffmpeg 讀；壓縮器偶爾慢一下也不會馬上卡住拼接. 其他系統／失敗 → 一般的管線."""
@@ -192,10 +202,10 @@ def popen_bigpipe_in(cmd: list, creationflags=0) -> subprocess.Popen:
             finally:
                 os.close(rfd)
             p.stdin = open(msvcrt.open_osfhandle(w, 0), "wb")
-            return p
+            return _tie(p)
         except Exception:
             pass
-    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=creationflags)
+    return _tie(subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=creationflags))
 
 
 def popen_bigpipe(cmd: list, creationflags=0) -> subprocess.Popen:
@@ -217,11 +227,11 @@ def popen_bigpipe(cmd: list, creationflags=0) -> subprocess.Popen:
                 os.close(wfd)
             p.stdout = open(msvcrt.open_osfhandle(r, os.O_RDONLY), "rb", buffering=0)
             p._bigpipe = True
-            return p
+            return _tie(p)
         except Exception:
             pass
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                            creationflags=creationflags, bufsize=0)
+    return _tie(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                            creationflags=creationflags, bufsize=0))
 
 
 class FrameReader(threading.Thread):

@@ -94,8 +94,23 @@ def _sys():
         g = dict(getattr(p, "gpu", {}) or {})
         out = {"cpu": d.get("cpu"), "ram": d.get("ram_pct"), "gpu": g.get("gpu")}
         if g.get("mem_total"):
-            out["vram"] = round(float(g.get("mem_used") or 0) / float(g["mem_total"]) * 100)
-        return {k: round(float(v)) for k, v in out.items() if isinstance(v, (int, float))} or None
+            vr = [round(float(g.get("mem_used") or 0) / 1024, 1), round(float(g["mem_total"]) / 1024, 1)]     # [用掉, 總共] GB
+        else:
+            vr = None
+        out = {k: round(float(v)) for k, v in out.items() if isinstance(v, (int, float))}
+        if vr:
+            out["vram"] = vr
+        return out or None
+    except Exception:
+        return None
+
+
+def _use():
+    """use.cpu：主程式＋自己開的 FFmpeg 加起來，實際用掉整台的幾 %."""
+    try:
+        import cpucap
+        u = cpucap.use()
+        return None if u is None else {"cpu": u}
     except Exception:
         return None
 
@@ -113,7 +128,14 @@ def _old_ones(keep=None) -> list:
 
 def _make(old=None):
     import sched_client as SC
-    d = SC.Dispatch(app=APP, ver="V" + core.APP_VERSION, urls=urls(), key=str(core.cfg("sched_key") or ""),
+    class _FS(SC.Dispatch):                                # 公版檔一字不改；多報一欄「整套實際用了多少 CPU」
+        def report(self):
+            r = super().report()
+            u = _use()
+            if u:
+                r["use"] = u
+            return r
+    d = _FS(app=APP, ver="V" + core.APP_VERSION, urls=urls(), key=str(core.cfg("sched_key") or ""),
                     actions=_actions, machine=str(core.cfg("sched_machine") or "") or getattr(old, "machine", "") or None,
                     sys_fn=_sys, old_ui_removed=True)      # 舊的 Lv／效能上限畫面都拿掉了 → 回報 ui 3
     if old is not None and old.key == d.key:               # 熱更新：先沿用上一次的回答，中間不會有幾秒當成「沒在管」
@@ -185,13 +207,22 @@ def gate_new(cancel=None) -> bool:
     return ok
 
 
+def cpu_share():
+    """中央給整套的 CPU 上限（%）；不是照中央回 None."""
+    return _S["d"].cpu_share() if central() else None
+
+
 def level():
-    """照中央的時候：轉檔可以用的份量（0.05～1；顯示卡用 share、CPU 用 cpu_share，取小的）；不是照中央回 None."""
+    """照中央的時候：轉檔可以用的份量（0.05～1）；不是照中央回 None.
+    share 是顯示卡的份量；cpu_share 是整套 CPU 的上限，由 cpucap 用核心數擋住（擋得住就不用再歇第二次）."""
     if not central():
         return None
     d = _S["d"]
     try:
-        return max(0.05, min(1.0, min(d.share(ACT), d.cpu_share()) / 100.0))
+        import cpucap
+        cap, cs = cpucap.active(), d.cpu_share()
+        c = 100.0 if cs >= 100 else cs if cap is None else min(100.0, cs / cap * 100)
+        return max(0.05, min(1.0, min(d.share(ACT), c) / 100.0))
     except Exception:
         return None
 
