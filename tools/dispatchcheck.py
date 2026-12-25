@@ -154,6 +154,18 @@ d0 = dispatch._S["d"]                             # 熱更新：新的模組建�
 dispatch._S["d"] = None
 d1 = dispatch.D()
 ck("熱更新：只剩一個在回報、沒有空窗", d1 is not d0 and d0._stop and dispatch.central())
+import importlib.util                             # noqa: E402
+sp_ = importlib.util.spec_from_file_location("dispatch", dispatch.__file__)      # 熱更新：同一個檔載入成「新的模組」
+new_ = importlib.util.module_from_spec(sp_)
+sp_.loader.exec_module(new_)
+old_ = dispatch
+sys.modules["dispatch"] = dispatch = new_
+d2 = dispatch.D()
+for _ in range(20):                               # 舊視窗的 🚦 還在每隔一下問
+    old_.btn()
+    time.sleep(0.1)
+ck("熱更新：舊模組改用新的，不會又建一個舊的出來", old_.D() is d2 and dispatch.D() is d2 and not d2._stop and d1._stop
+   and sum(t.name == "Dispatch" and not t._target.__self__._stop for t in threading.enumerate() if getattr(t, "_target", None)) == 1)
 # ---- CPU：整套真的擋住、照實回報、不留殘留
 core.settings()["stuck_minutes"] = 30              # （假的轉檔沒有進度數字：上面測完「不算卡住」就放寬）
 cpucap.MINE = ("ffmpeg", "ffprobe", "python")      # 測試用 python 假裝 FFmpeg

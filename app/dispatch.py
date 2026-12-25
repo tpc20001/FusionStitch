@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
@@ -141,8 +142,18 @@ def _make(old=None):
     if old is not None and old.key == d.key:               # 熱更新：先沿用上一次的回答，中間不會有幾秒當成「沒在管」
         d.r, d.ok_t, d.url, d.acked = old.r, old.ok_t, old.url if old.url in d.urls else "", dict(old.acked)
         d.peers, d.safe = list(old.peers), old.safe
-    _S["d"] = d.start()
-    for o in _old_ones(keep=d):                            # 整套只能有一個在回報：舊的停掉
+    # 熱更新前的舊模組可能還有人在用（舊視窗的 🚦、停著等的那條轉檔線）：它們手上的也換成這一個.
+    # 不換的話，舊模組看到自己的停掉了會再建一個舊版的，兩個輪流回報.
+    olds = _old_ones(keep=d)
+    mods = sys.__dict__.setdefault("_fs_dsp_mods", [])
+    for s_ in [_S] + [getattr(o.actions, "__globals__", {}).get("_S") for o in olds]:
+        if isinstance(s_, dict) and not any(s_ is m for m in mods):
+            mods.append(s_)
+    del mods[:-6]
+    d.start()
+    for s_ in mods:
+        s_["d"] = d
+    for o in olds:                                         # 整套只能有一個在回報：舊的停掉
         o.stop()
 
 
