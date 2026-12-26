@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "FusionStitch"
-APP_VERSION = "2.95.1"
+APP_VERSION = "2.96.0"
 LAUNCHER_API = 1          # bump when an update needs a newer launcher (FusionStitch.exe)
 
 APP_DIR = Path(__file__).resolve().parent
@@ -290,7 +290,6 @@ def place_file(src: str, dest: str, log_file: str = "job_log.txt") -> str:
     """Move src to dest (overwriting like before). When dest is locked (open in a player,
     being backed up...) the file is saved under a free name instead: name_2.mp4, name_3.mp4...
     Returns the path actually used. Works across drives."""
-    import shutil
     from pathlib import Path as _P
     d = _P(dest)
     d.parent.mkdir(parents=True, exist_ok=True)
@@ -306,8 +305,10 @@ def place_file(src: str, dest: str, log_file: str = "job_log.txt") -> str:
             continue
         except OSError:                           # another drive: copy then swap in
             tmp = c.with_name(c.name + ".moving")
-            with bg_io():                         # 💾 跨磁碟搬成品：硬碟 I/O 排在你在用的程式後面
-                shutil.copyfile(src, tmp)
+            import gentle
+            with bg_io():                         # 💾 跨磁碟搬成品：硬碟 I/O 排在你在用的程式後面；🐢 慢慢搬
+                a_, p_ = gentle._act_now()
+                gentle.copy_file(src, str(tmp), a_ if a_ == "stitch" else "xfer", p_)
             fsync_path(tmp)
             if os.path.getsize(tmp) != os.path.getsize(src):      # never delete the original of a bad copy
                 os.remove(tmp)

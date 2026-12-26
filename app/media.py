@@ -507,7 +507,8 @@ def build_audio(tl: Timeline, start_frame: int, count: int, out_path: str,
     codec = ["-c:a", "pcm_s24le"] if wav_files else ["-c:a", "aac", "-b:a", "320k"]
     cmd = [ff.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-nostdin", *inputs,
            "-filter_complex", filt, "-map", "[a]", *codec, out_path]
-    r = ff.run(cmd)
+    import gentle
+    r = gentle.run(cmd, [x for x in inputs if os.path.isabs(str(x))] + [out_path])      # 🐢 聲音要從整支素材讀出來
     if r.returncode:
         raise RuntimeError("聲音處理失敗：" + r.stderr.decode(errors="replace")[-400:])
     return out_path

@@ -61,7 +61,9 @@ def scan_file(p: str, prog=None) -> dict:
     dur = _probe_dur(p)
     cmd = [ff.FFMPEG, "-hide_banner", "-nostdin", "-nostats", "-loglevel", "info", "-threads", "0", "-i", p,
            "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", "showinfo=checksum=0", "-f", "null", "-"]
+    import gentle
     pr = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=ff.NO_WINDOW)
+    gw = gentle.watch(pr, (p,))                              # 🐢 慢慢讀；可以在效能調度停
     last, prev, bad, errs = None, None, [], 0
     tail = []
     try:
@@ -87,6 +89,7 @@ def scan_file(p: str, prog=None) -> dict:
                 tail = (tail + [ln.strip()])[-3:]
     finally:
         pr.wait()
+        gw.close()
     last = last or 0.0
     if dur and last < dur - 1.0:                           # 後面讀不到
         bad.append((last, dur))
@@ -239,7 +242,8 @@ def _cut(src: str, t0: float, t1: float, dst: str, video: bool) -> bool:
         cmd += ["-movflags", "+faststart", "-f", "mp4"]
     else:
         cmd += ["-f", "wav"]
-    r = subprocess.run(cmd + [tmp], capture_output=True, timeout=3600, creationflags=ff.NO_WINDOW)
+    import gentle
+    r = gentle.run(cmd + [tmp], (src, tmp), timeout=3600)              # 🐢 慢慢讀寫
     if r.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) < 1000:
         try:
             os.remove(tmp)
@@ -561,9 +565,9 @@ def rescue(path: str, ref: str, out_mp4: str, progress=None) -> dict:
         except OSError:
             pass
         return {"ok": False, "msg": f"只撈到 {n_vcl} 格，救不回來"}
-    r = subprocess.run([ff.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-r", rp["rate"], "-f", codec,
-                        "-i", tmp, "-c", "copy", "-movflags", "+faststart", out_mp4], capture_output=True, timeout=3600,
-                       creationflags=ff.NO_WINDOW)
+    import gentle
+    r = gentle.run([ff.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-r", rp["rate"], "-f", codec,
+                        "-i", tmp, "-c", "copy", "-movflags", "+faststart", out_mp4], (tmp, out_mp4), timeout=3600)
     try:
         os.remove(tmp)
     except OSError:

@@ -24,7 +24,6 @@ from pathlib import Path
 
 import core
 
-CHUNK = 16 << 20
 
 
 def _shared() -> dict:
@@ -158,62 +157,96 @@ def _uses_footage(job) -> bool:
     return not o.get("auto") and o.get("still") is None and job.clip.get("kind") == "video"
 
 
-def _hdd_wait(paths) -> list:
-    """🤝 第 7 版握手：別的程式正在用的傳統硬碟（輪到它）→ 回那些磁碟代號（這邊能等的複製先等）."""
+POS_EVERY = 256 << 20
+
+
+def _pos_read(tmp: Path, src: str, total: int) -> int:
+    """上次搬到哪（那一段已經確定寫進硬碟）；來源變了或不確定就從頭來."""
+    import json
     try:
-        import dispatch
-        if dispatch.central():                 # 🚦 中央在管：握手不插手
-            return []
-        import hsbridge
-        w = set(hsbridge.decide().get("hdd_wait") or [])
+        d = json.loads(Path(str(tmp) + ".pos").read_text(encoding="utf-8"))
+        st = os.stat(src)
+        if d["size"] == total and d["mtime"] == st.st_mtime_ns and tmp.stat().st_size >= d["pos"] > 0:
+            return int(d["pos"])
     except Exception:
-        return []
-    if not w:
-        return []
-    import disks
-    return sorted({disks.drive(str(p)) for p in paths} & w)
+        pass
+    return 0
 
 
-def _copy(src: str, dst: Path, progress=None, cancel=None, tmp: Path | None = None, may_wait: bool = False):
+def _copy(src: str, dst: Path, progress=None, cancel=None, tmp: Path | None = None, prio: int = 1, resume: bool = False):
+    """🐢 慢慢複製（共用規則 3，見 gentle.py）。resume：程式關掉過，從上次確定寫好的地方接著搬."""
+    import json
+
+    import gentle
     tmp = tmp or dst.with_name(dst.name + ".copying")
+    pos = Path(str(tmp) + ".pos")
     total = os.path.getsize(src)
-    done = 0
-    with open(src, "rb") as fi, open(tmp, "wb") as fo:
-        while True:
-            if cancel and cancel():
-                fo.close()
-                tmp.unlink(missing_ok=True)
+    done = _pos_read(tmp, src, total) if resume else 0
+    t0 = time.time()
+
+    def on_wait(why, sec):
+        _state["wait"] = {"src": str(src), "why": why, "t": time.time() - sec} if why else None
+        if why:
+            _state["note"] = f"🐢 {why}" if not why.startswith("🚦") else why
+        elif str(_state.get("note") or "").startswith(("🐢", "🚦")):
+            _state["note"] = ""
+    ok = False
+    try:
+        with gentle.Gov((src, tmp), "xfer", prio, cancel, on_wait) as g, open(src, "rb") as fi, \
+                open(tmp, "r+b" if done else "wb") as fo:
+            if done:
+                fi.seek(done)
+                fo.seek(done)
+                fo.truncate()
+                core.log(f"relay: {Path(src).name} 從 {core.fmt_bytes(done)} 接著搬", "job_log.txt")
+            mark = done
+            if not g.block():
                 return False
-            if may_wait:                                  # 💽 同一顆 HDD 別的程式正在用：預讀／搬檔先等它（輪流比一起快）
-                t_w = time.time()
-                while time.time() - t_w < 600:
-                    hw = _hdd_wait((src, tmp))
-                    if not hw or (cancel and cancel()):
-                        break
-                    _state["note"] = f"💽 {'、'.join(d + ':' for d in hw)} 硬碟別的程式正在用，{Path(src).name} 等它用完再複製"
-                    time.sleep(0.5)
-                if (_state.get("note") or "").startswith("💽"):
-                    _state["note"] = ""
-            t_c = time.time()
-            b = fi.read(CHUNK)
-            if not b:
-                break
-            fo.write(b)
-            try:
-                import pace                              # 效能（降速）: slower copy while slowed down
-                pace.copy_rest(len(b), time.time() - t_c)
-            except Exception:
-                pass
-            done += len(b)
-            if progress:
-                progress(done, total)
-        fo.flush()
-        os.fsync(fo.fileno())                         # 斷電保護: on the disk before it counts
-    if os.path.getsize(tmp) != total:
-        tmp.unlink(missing_ok=True)
-        raise OSError(f"複製不完整：{src}")
-    os.replace(tmp, dst)
-    return True
+            while True:
+                t_c = time.time()
+                b = fi.read(gentle.CHUNK)
+                if not b:
+                    break
+                fo.write(b)
+                done += len(b)
+                if progress:
+                    progress(done, total)
+                if resume and done - mark >= POS_EVERY:
+                    fo.flush()
+                    os.fsync(fo.fileno())
+                    mark = done
+                    core.write_text_safe(pos, json.dumps({"size": total, "mtime": os.stat(src).st_mtime_ns, "pos": done}))
+                    t_c = time.time()                      # （等硬碟寫完的時間不算「變慢」）
+                if not g.step(len(b), time.time() - t_c):
+                    return False
+            fo.flush()
+            os.fsync(fo.fileno())                         # 斷電保護: on the disk before it counts
+        if os.path.getsize(tmp) != total:
+            raise OSError(f"複製不完整：{src}")
+        os.replace(tmp, dst)
+        ok = True
+        if total > 1e9:
+            core.log(f"relay: {Path(src).name} {core.fmt_bytes(total)} 花 {time.time() - t0:.0f} 秒（停著等 {g.waited:.0f} 秒）", "job_log.txt")
+        return True
+    finally:
+        on_wait("", 0)
+        if not ok:
+            tmp.unlink(missing_ok=True)
+        if resume:
+            pos.unlink(missing_ok=True)
+
+
+def pending() -> int:
+    """還有幾個成品等著搬（給效能調度看）."""
+    n = 0
+    try:
+        for r in roots():
+            dd = r / "done"
+            if dd.is_dir():
+                n += len(list(dd.glob("*.dest")))
+    except OSError:
+        pass
+    return max(0, n - (1 if _state.get("move") and not (_state.get("wait") or {}).get("why") else 0))
 
 
 def _dir_size(p: Path) -> int:
@@ -310,6 +343,23 @@ def use(job, clip: dict) -> dict:
         if c and c.get("src") in missing:
             done += c.get("done", 0)
         spd = _speed(c["src"], c.get("done", 0)) if c and c.get("src") in missing else 0.0
+        w_ = _state.get("wait") or {}
+        try:
+            import dispatch
+            if dispatch.hold("xfer"):                   # 🚦 搬檔被先停：這一支直接讀原始素材，不用等
+                job.message = "搬檔先停著：直接讀原始素材"
+                return clip
+        except ImportError:
+            pass
+        if w_.get("why") and w_.get("src") in missing:  # 🐢 硬碟忙，停著等：不是卡住
+            sec = time.time() - w_["t"]
+            if sec > 300:
+                job.message = "硬碟一直很忙：改成直接讀原始素材"
+                return clip
+            job.message = f"複製素材先等一下：{w_['why'].split('（還有')[0]}（等了 {sec:.0f} 秒）"
+            stall = (time.time(), done)
+            time.sleep(0.5)
+            continue
         job.message = (f"複製素材到中繼 SSD… {done / max(1, total) * 100:.0f}%（{core.fmt_bytes(done)} / {core.fmt_bytes(total)}"
                        + (f"，{core.fmt_bytes(spd)}/s" if spd > 0 else "") + "）")
         job.progress = 0.0
@@ -377,7 +427,7 @@ def _copy_inline(job, missing: list, total: int, done0: int):
             job.message = (f"複製素材到中繼 SSD… {(base + d) / max(1, total) * 100:.0f}%（{core.fmt_bytes(base + d)} / "
                            f"{core.fmt_bytes(total)}" + (f"，{core.fmt_bytes(spd)}/s" if spd > 0 else "") + "）")
         try:
-            ok = _copy(f, tmp, prog, cancel=lambda: job.cancel or job.pause)
+            ok = _copy(f, tmp, prog, cancel=lambda: job.cancel or job.pause, prio=0)
         finally:
             _state["jcopy"] = None
         if not ok:
@@ -401,7 +451,8 @@ def deliver(job, tmp_file: str, dest: str) -> str:
     try:
         os.replace(tmp_file, d)
     except OSError:
-        shutil.move(tmp_file, d)                     # (relay changed while converting: other drive)
+        import gentle
+        gentle.move(str(tmp_file), str(d), "stitch", 0)                     # (relay changed while converting: other drive)
     start()
     _wake.set()
     return f"搬運到 {Path(dest).parent} 中"
@@ -458,7 +509,8 @@ def _mover_loop(gen=0):
 
 
 def _move_round():
-    if root() is not None:
+    import gentle
+    if root() is not None and gentle.fresh_wait() <= 0:       # 🐢 剛打開、剛更新：先等 5 分鐘再自己搬
         _move_pending()
 
 
@@ -650,7 +702,7 @@ def _move_pending():
             _state["move"]["done"] = d
         tmp = dest.with_name(dest.name + ".fsmove")         # (not ".moving": an older mover may still run after a hot update)
         try:
-            _copy(str(src), tmp, prog, may_wait=True)
+            _copy(str(src), tmp, prog, prio=2, resume=True)
             used = Path(core.place_file(str(tmp), str(dest)))   # locked target -> name_2.mp4
         finally:
             _state["move"] = None
@@ -678,6 +730,7 @@ def _move_pending():
 
 
 def _prefetch_one():
+    import gentle
     js = [j for j in _jobs() if _uses_footage(j) and j.status in ("running", "queued")]
     js.sort(key=lambda j: 0 if j.status == "running" else 1)
     seen = set()
@@ -688,6 +741,8 @@ def _prefetch_one():
         missing = [f for f in files if not have[f]]
         if not missing:
             continue
+        if j.status != "running" and gentle.fresh_wait() > 0:
+            return                                    # 🐢 剛打開、剛更新：還沒輪到的先不預先複製
         size = sum(os.path.getsize(f) for f in missing)
         must = rank < MIN_AHEAD                       # 正在轉的和下一支：超過上限也照樣複製
         jr = next((_root_of(p) for p in have.values() if p), None)   # a clip stays on one SSD
@@ -707,7 +762,7 @@ def _prefetch_one():
         def prog(d, t):
             _state["copy"]["done"] = d
         try:
-            ok = _copy(f, dst, prog, cancel=lambda: root() is None, tmp=tmp, may_wait=True)
+            ok = _copy(f, dst, prog, cancel=lambda: root() is None, tmp=tmp)
             if ok is False:
                 tmp.unlink(missing_ok=True)
         finally:

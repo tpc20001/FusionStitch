@@ -51,7 +51,8 @@ def fix(path: str) -> str:
            "-map", "0", "-c", "copy",
            "-bsf:v", f"{bsf}=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0",
            *TAGS, "-movflags", "+faststart", str(tmp)]
-    r = subprocess.run(cmd, capture_output=True, timeout=1800, creationflags=ff.NO_WINDOW)
+    import gentle
+    r = gentle.run(cmd, (p, tmp), timeout=1800, act="fix")            # 🐢 慢慢讀寫；可以在效能調度停
     try:
         if r.returncode != 0 or not tmp.exists():
             raise OSError("ffmpeg：" + r.stderr.decode("utf-8", "ignore")[-200:])

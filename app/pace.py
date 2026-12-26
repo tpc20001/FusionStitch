@@ -65,9 +65,10 @@ def state() -> dict:
     except Exception:
         pass
     own = level
-    d_lv = None
+    d_lv = dispatch_ = None
     try:                                   # 🚦 效能調度（公版 v3）：照中央的時候用中央分的份量；連不到／沒設定才用握手（保底）
         import dispatch
+        dispatch_ = dispatch
         d_lv = dispatch.level()
     except Exception:
         pass
@@ -77,6 +78,15 @@ def state() -> dict:
         hs_lv = d_lv
         d_why = dispatch.why()
         hs_txt = d_why + "（先停著）" if d_why else f"🚦 效能調度：照中央分的份量 {d_lv * 100:.0f}%"
+    elif dispatch_ is not None:            # 沒在照中央：使用者按過「繼續」就不聽握手；剛放行的 1 分鐘慢慢加
+        if dispatch_.forced():
+            hs_lv, hs_txt = 1.0, ""
+        r_ = dispatch_.ramp()
+        d_why = dispatch_.why()
+        if d_why:
+            hs_txt = d_why + "（先停著）"
+        elif r_ < hs_lv:
+            hs_lv, hs_txt = r_, "🚦 剛放行，慢慢加上去"
     level = min(level, hs_lv)
     ui_lv, ui_txt = _ui_guard(now)
     st = {"mode": mode, "pct": pct, "level": min(level, ui_lv), "active": active, "idle_min": idle_min,

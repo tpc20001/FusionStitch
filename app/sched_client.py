@@ -21,7 +21,7 @@
 import hashlib, hmac, json, os, re, socket, subprocess, threading, time, urllib.error, urllib.request
 
 SPEC = 3                                                                        # 公版第幾版（跟中央講的話、畫面、按鈕）
-REV = 3                                                                         # 這個檔第幾次修（3：每個功能單獨控制——tier()、rank()、order()、held()、reason()；2：ctypes 型別只建一次、多張顯示卡時只認這三台的代號）
+REV = 4                                                                         # 這個檔第幾次修（4：先停、繼續不用等總開關；forced()＝使用者按了繼續，自己和別的軟體的暫停都要解開；3：每個功能單獨控制——tier()、rank()、order()、held()、reason()；2：ctypes 型別只建一次、多張顯示卡時只認這三台的代號）
 DEAD = 20.0                                                                     # 幾秒連不到中央就當它不在
 MACHINES = {'DESKTOP-797CHJD': '1060', 'THE_TOWER_3060': '3060', 'LAPTOP-ACTDRP6N': '4080'}
 COLORS = {'1060': '#22c55e', '3060': '#f97316', '4080': '#8b5cf6'}             # 共用規則 1：綠 1、橘 3、紫 4
@@ -100,6 +100,7 @@ class Dispatch:
 
     def go(self, aid):
         """這個動作現在可不可以跑。不是照中央的時候一律 True（保底，絕不卡死）."""
+        if self.held(aid): return False                                         # REV 4：先停不用等總開關
         return True if self.mode() != 'central' else bool(self._a(aid).get('go', True))
 
     def unload(self, aid): return self.mode() == 'central' and bool(self._a(aid).get('unload'))
@@ -117,10 +118,17 @@ class Dispatch:
 
     def held(self, aid):
         """使用者在效能調度按了「先停這個」（這時 go() 也會是 False）."""
-        return self.mode() == 'central' and bool(self._a(aid).get('hold'))
+        return self.ready() and self.linked() and bool(self._a(aid).get('hold'))
+
+    def forced(self, aid):
+        """REV 4 使用者在效能調度按了「繼續」：回那一次的編號（按的時間），沒按過回 0。不是 0 → 自己以前的暫停、別的軟體叫你停的，通通解開、不要再擋；
+        編號變大＝又按了一次。保護用的（硬碟滿了、過熱、1060 錄影）不算暫停，照舊."""
+        try: return int(self._a(aid).get('force') or 0) if self.ready() and self.linked() and not self.held(aid) else 0
+        except Exception: return 0
 
     def reason(self, aid):
         """這個功能現在不能跑的原因（給畫面上那一行字用；沒有原因回空字串）."""
+        if self.held(aid): return '在效能調度按了「先停」'
         return str(self._a(aid).get('why') or '')[:40] if self.mode() == 'central' else ''
 
     def order(self, ids):
@@ -143,6 +151,9 @@ class Dispatch:
         15 秒內中央都沒看到它在等（多半是 actions() 沒報成 wait）→ 當作沒接好，放行，不卡死."""
         t0 = time.time(); self.poke()
         while True:
+            if self.held(aid):                                                  # REV 4：被先停 → 一直等到放行（可以取消、逾時）
+                if (cancel and cancel()) or (timeout is not None and time.time() - t0 > timeout): return False
+                time.sleep(poll); continue
             if self.mode() != 'central': return True
             seen = self.acked.get(aid) in ('wait', 'run')
             if seen and self._a(aid).get('go', True): return True
@@ -178,7 +189,7 @@ class Dispatch:
         for a in list(self.actions() or [])[:32]:
             if isinstance(a, dict) and a.get('id'): acts.append(a)
         self.mine = {str(a['id']): a.get('state', 'idle') for a in acts}
-        d = {'v': 2, 'from': self.machine, 'app': self.app, 'ver': self.ver, 'actions': acts, 'obey': self.mode() == 'central', 'ui': self.ui}
+        d = {'v': 2, 'from': self.machine, 'app': self.app, 'ver': self.ver, 'actions': acts, 'obey': self.mode() == 'central', 'ui': self.ui, 'rev': REV}
         try:
             i = self.idle_fn() if self.idle_fn else None
             if i is not None: d['idle_s'] = round(i)

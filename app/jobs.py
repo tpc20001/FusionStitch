@@ -404,7 +404,7 @@ class Job:
     def to_dict(self):
         return {"id": self.id, "clip": self.clip, "opts": self.opts, "status": self.status,
                 "progress": self.progress, "message": self.message, "output": self.output,
-                "created": self.created}
+                "created": self.created, "pause_by": getattr(self, "pause_by", ""), "pause_t": getattr(self, "pause_t", 0)}
 
 
 _SAVE_LOCK = threading.Lock()
@@ -517,6 +517,7 @@ def hold_pause(q):
                 j.hold, j.not_before = False, 0.0
                 if j.status == "queued":
                     j.status = "paused"
+                    q._paused_by(j)
         q.cv.notify_all()
     q.save()
 
@@ -572,6 +573,9 @@ class JobQueue:
             j.progress, j.message, j.created = d.get("progress", 0), d.get("message", ""), d.get("created", time.time())
             if auto and d.get("status") in ("running", "queued"):
                 j.not_before, j.hold = time.time() + HOLD_S, True     # ⏳ 開程式先等 3 分鐘才自動繼續
+            j.pause_by, j.pause_t = d.get("pause_by") or "", d.get("pause_t") or 0
+            if st == "paused" and not j.pause_by:         # 舊版存的：看訊息分得出是硬碟滿還是使用者按的
+                j.pause_by = "start" if d.get("status") != "paused" else "disk" if "空間" in j.message else "user"
             self.jobs.append(j)
             self._next = max(self._next, j.id + 1)
 
@@ -739,9 +743,17 @@ class JobQueue:
         if j and j.status == "running":
             j.dispatch_paused = False             # 使用者自己按的暫停：放行也不會自動開始
             j.pause = True
+            self._paused_by(j)
         elif j and j.status == "queued":
             j.status = "paused"
+            self._paused_by(j)
         self.save()
+
+    @staticmethod
+    def _paused_by(j, who="user"):
+        """暫停一定記得是誰、什麼時候（不准有查不出來源的暫停）."""
+        j.pause_by, j.pause_t = who, time.time()
+        core.log(f"JOB {j.id} 暫停：{ {'user': '使用者在 FusionStitch 按的', 'disk': '成品硬碟滿了（保護）'}.get(who, who)}", "job_log.txt")
 
     def resume(self, jid):
         self.ensure_worker()
@@ -750,6 +762,7 @@ class JobQueue:
             with self.cv:
                 j.status, j.pause, j.cancel = "queued", False, False
                 j.not_before, j.retries, j.hold = 0.0, 0, False
+                j.pause_by = ""
                 j.message = "等待中（會從中斷處繼續）"
                 self.cv.notify_all()
             self.save()
@@ -812,6 +825,12 @@ class JobQueue:
             s_ = (round(job.progress, 4), job.message, getattr(job, "detail", ""), round(job.fps, 1))
             if s_ != sig:
                 sig, last = s_, now
+            try:
+                import gentle
+                if gentle.beating("stitch"):           # 🐢 正在慢慢讀寫大檔、或等硬碟閒下來：不是卡住
+                    last = now
+            except Exception:
+                pass
             held_ = _dispatch_held(job)
             if held_ is not None:                      # 🚦 效能調度叫停：不是卡住，不算時間
                 last = now
@@ -870,6 +889,12 @@ class JobQueue:
         with self.cv:
             act = [j for j in self.jobs if j.status == "running"]
             limit = max(1, min(4, int(core.cfg("parallel_jobs") or 1)))
+            try:
+                import dispatch
+                if dispatch.ramp() < 1.0:          # 🚦 剛放行的 1 分鐘：不要好幾支一起開始
+                    limit = 1
+            except Exception:
+                pass
             # ⚡ 在收尾（合併、搬檔，不用顯示卡）的不佔名額：它收尾時下一支就能先準備，
             #    顯示卡轉完一支馬上有下一支接上，不會空等
             busy_ = [j for j in act if not getattr(j, "t_fin0", None)]
@@ -895,6 +920,7 @@ class JobQueue:
                         mem_ok = False
                 except Exception:
                     pass
+            self.mem_wait = not mem_ok
             if len(busy_) >= limit or not prep_ok or not mem_ok or len(act) >= limit + 2:
                 self.cv.wait(2)
                 return
@@ -902,7 +928,7 @@ class JobQueue:
                 import hsbridge
                 hold = hsbridge.no_new()
                 import dispatch
-                if dispatch.central():        # 🚦 中央在管的時候只聽中央的
+                if dispatch.central() or dispatch.forced():        # 🚦 中央在管、或使用者按過「繼續」：不聽握手
                     hold = False
             except Exception:
                 hold = False
@@ -914,7 +940,7 @@ class JobQueue:
             need_gate = False
             try:                              # 🚦 效能調度：照中央的時候，要中央點頭才開新的一支（不是照中央 → 直接放行）
                 import dispatch
-                need_gate = dispatch.central() and (not getattr(self, "_d_ok", False) or dispatch.hold())
+                need_gate = dispatch.gated() and (not getattr(self, "_d_ok", False) or dispatch.hold())
             except Exception:
                 pass
             if not need_gate:
@@ -984,6 +1010,7 @@ class JobQueue:
                 core.set_cfg("fail_streak", 0)
         except DiskFull as e:
             job.status, job.message = "paused", str(e)
+            self._paused_by(job, "disk")
         except Paused:
             if getattr(job, "dispatch_paused", False):      # 🚦 不算失敗、不算使用者暫停：放行後自己接著轉
                 job.dispatch_paused = False
@@ -1055,8 +1082,18 @@ def _keep_awake(on: bool):
         pass
 
 
-def in_schedule(now=None) -> bool:
-    """Settings → 轉檔時段: only convert between start and end (crossing midnight allowed)."""
+def in_schedule(now=None, raw=False) -> bool:
+    """Settings → 轉檔時段: only convert between start and end (crossing midnight allowed).
+    使用者在效能調度按了「繼續」（sched_open）：這一次不管時段，到了時段就恢復照設定."""
+    ok = _in_schedule(now)
+    if raw or now is not None or not core.cfg("sched_open"):
+        return ok
+    if ok:
+        core.set_cfg("sched_open", False)
+    return True
+
+
+def _in_schedule(now=None) -> bool:
     sch = core.cfg("schedule") or {}
     if not sch.get("on"):
         return True
@@ -2090,7 +2127,8 @@ def run_video(job: Job):
     if preset["codec"] == "hevc":
         cmd += ["-tag:v", "hvc1"]
     cmd += ["-metadata", f"comment=Stitched with FusionStitch V{core.APP_VERSION} | expected={count / out_fps:.3f}s", tmp_out]
-    r = ff.run(cmd)
+    import gentle
+    r = gentle.run(cmd, (str(lst), tmp_out), act="stitch")      # 🐢 合併大檔：慢慢讀寫，不把硬碟吃滿
     if r.returncode:
         raise RuntimeError("合併失敗：" + r.stderr.decode(errors="replace")[-600:])
     if spec.get("type", "equirect") == "equirect":

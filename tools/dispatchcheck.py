@@ -32,7 +32,7 @@ def until(fn, sec=12.0):
 
 
 sha = hashlib.sha256(open(os.path.join(ROOT, "app", "sched_client.py"), "rb").read()).hexdigest()
-ck("公版客戶端一字不差（REV 3）", sha == "3c8619d5866b269a0c17b2a9c6cefdaf1611eaa0bb12ce9189a40da6245fbc9d", sha[:12])
+ck("公版客戶端一字不差（REV 4）", sha == "b3e7a26fd962edf1de031c31f7b7b182152e6a5a6a87ad81f6bfe599bba4eccf", sha[:12])
 SRC = {f: open(os.path.join(ROOT, "app", f), encoding="utf-8").read() for f in ("app.py", "webpc_page.py", "webpc.py")}
 for f, words in {"app.py": ("hsbridge.act", "max_use", "hs_prio", "hs_share", "pace_slider", "pace_mode", "max_only"),
                  "webpc_page.py": ("/api/hs", "/api/pace", 'id="lvb"', "lvOpen", "max_use"), "webpc.py": ("hsbridge.act",)}.items():
@@ -53,7 +53,7 @@ class H(http.server.BaseHTTPRequestHandler):
         C["log"].append(rep)
         a = {k: C[k] for k in ("go", "unload", "share", "hold", "why")}
         b = json.dumps({"ok": True, "enabled": C["enabled"], "cpu_share": C["cpu"], "next_s": 2, 
-                        "actions": {"stitch": {**a, "tier": 2, "rank": 1}}}).encode()
+                        "actions": {"stitch": {**a, "tier": 2, "rank": 1, "force": C.get("force", 0)}, "xfer": C.get("xfer", {})}}).encode()
         self.send_response(200); self.end_headers(); self.wfile.write(b)
 
 
@@ -149,6 +149,7 @@ ck("停太久（10 分鐘）：放回排隊", until(lambda: j.status == "queued"
 C.update(go=True, hold=False, why="")
 ck("停太久之後放行：自己繼續", until(lambda: j.status == "running"))
 C.update(share=30)
+dispatch._S["rel_t"] = 0.0                       # （剛放行會慢慢加：這裡只看份量）
 ck("份量跟著中央變（顯示卡）", until(lambda: (pace._cache.update(t=0) or abs(pace.state()["level"] - 0.3) < 0.01)))
 d0 = dispatch._S["d"]                             # 熱更新：新的模組建新的，舊的要停
 dispatch._S["d"] = None
@@ -208,5 +209,116 @@ ck("停著時使用者按暫停：是暫停", until(lambda: j.status == "paused"
 C.update(go=True, hold=False)
 time.sleep(3)
 ck("放行也不會動使用者暫停的", j.status == "paused")
+# ================= 停和繼續（共用規則 5）、搬檔要慢（規則 3）
+import gentle                                    # noqa: E402
+import staging                                   # noqa: E402
+act = lambda i=0: C["log"][-1]["actions"][i]
+C["force"] = 1000
+ck("繼續：解開使用者以前按的暫停、自己開始", until(lambda: j.status == "running", 12), j.status)
+ck("繼續：剛放行慢慢加上去", dispatch.ramp() < 1.0)
+q.pause(1)
+until(lambda: j.status == "paused")
+time.sleep(4)
+ck("同一次繼續不會重複解開（之後自己按的暫停有效）", j.status == "paused")
+ck("暫停：回報還有幾件、被誰停的", until(lambda: act().get("q") == 1 and "暫停" in act().get("block", "")), str(act()))
+hsbridge.no_new = lambda: True                    # 別的軟體（握手）叫停，而且總開關關著
+C.update(enabled=False, force=2000)
+until(lambda: dispatch.mode() == "view")
+ck("總開關關著、握手叫停：按繼續照樣開始", until(lambda: j.status == "running", 12), j.status)
+hsbridge.no_new = lambda: False
+C.update(hold=True)
+until(dispatch.hold)
+time.sleep(0.6)
+n3 = F[1]
+time.sleep(2)
+ck("總開關關著也能先停", F[1] == n3 and dispatch.hold() and not dispatch.central())
+C.update(hold=False, enabled=True)
+ck("放行：接著做", until(lambda: F[1] > n3 + 5))
+q.cancel(1)
+until(lambda: j.status == "cancelled")
+js3 = [jobs.Job(i, {"kind": "video", "num": str(i), "front": []}, {"output": os.path.join(tempfile.gettempdir(), f"dc_{i}.mp4")}) for i in (11, 12, 13)]
+q.jobs[:] = js3
+with q.cv:
+    q.cv.notify_all()
+ck("驗收 58：排 3 支，第 1 支開始", until(lambda: F.get(11, 0) > 20, 15))
+C.update(hold=True)
+until(dispatch.hold)
+time.sleep(0.6)
+n4 = F[11]
+ck("驗收 58：先停 → 停住、還有 3 件、報在等", until(lambda: act()["q"] == 3 and act()["state"] == "wait") and F[11] == n4, str(act()))
+C.update(hold=False, force=3000)
+t_ = time.time()
+ck("驗收 58：繼續 → 10 秒內接著轉、不用重來", until(lambda: F[11] > n4 + 3, 10) and js3[0].retries == 0, f"{time.time() - t_:.1f} 秒")
+js3[2].status = "paused"
+js3[2].pause_by = "disk"
+C["force"] = 4000
+time.sleep(5)
+ck("硬碟滿的保護：按繼續也不會解開", js3[2].status == "paused")
+for x in js3:
+    q.cancel(x.id)
+# ---- 搬檔
+td = tempfile.mkdtemp(prefix="dcg_")
+f0 = os.path.join(td, "a.bin")
+blob = os.urandom(1 << 20)
+with open(f0, "wb") as fh:
+    for _ in range(40):
+        fh.write(blob)
+C["share"] = 100
+t_ = time.time()
+gentle.copy_file(f0, f0 + ".b")
+sp = 40 * 1.048576 / (time.time() - t_)
+ck("搬檔有速度上限（看不出是什麼硬碟：20 MB/s）", sp <= 23, f"{sp:.0f} MB/s")
+from pathlib import Path                         # noqa: E402
+seen_ = []
+C["xfer"] = {"go": False, "hold": True, "why": "在效能調度按了「先停」"}
+until(lambda: dispatch.hold("xfer"))
+th = threading.Thread(target=lambda: staging._copy(f0, Path(f0 + ".c"), lambda d, t: seen_.append(d), prio=2, resume=True), daemon=True)
+th.start()
+time.sleep(2)
+ck("搬檔先停：不搬，轉檔不受影響", not seen_ and not dispatch.hold(), str(staging._state.get("note")))
+ck("搬檔自己一格、報在等", until(lambda: act(1)["id"] == "xfer" and act(1)["state"] == "wait" and act(1)["q"] >= 1), str(act(1)))
+C["xfer"] = {"go": True, "hold": False, "limit": 10}
+ck("搬檔放行：自己搬完、內容一樣", until(lambda: not th.is_alive(), 20) and open(f0, "rb").read() == open(f0 + ".c", "rb").read())
+tp = Path(f0 + ".d.copying")                     # 程式關掉過：前 24 MB 已經確定寫好
+tp.write_bytes(open(f0, "rb").read()[:24 << 20] + b"x" * 999)
+Path(str(tp) + ".pos").write_text(json.dumps({"size": 40 << 20, "mtime": os.stat(f0).st_mtime_ns, "pos": 24 << 20}))
+seen_.clear()
+staging._copy(f0, Path(f0 + ".d"), lambda d, t: seen_.append(d), resume=True)
+ck("搬到一半關掉：從原地接著搬、內容一樣", seen_[0] > 24 << 20 and open(f0, "rb").read() == open(f0 + ".d", "rb").read())
+
+
+class P:                                          # 假的硬碟忙碌度
+    data = {"t": 0, "cpu": 10, "disks": {}}
+
+
+L_ = gentle._letters([f0]) or ["C"]
+gentle._letters = lambda paths: L_
+P.data.update(t=time.time() + 999, disks={L_[0]: {"busy": 100}})
+qa._fs_perf = P
+seen_.clear()
+th = threading.Thread(target=lambda: staging._copy(f0, Path(f0 + ".e"), lambda d, t: seen_.append(d)), daemon=True)
+th.start()
+time.sleep(6)
+n5 = len(seen_)
+with gentle.Gov((f0,), "stitch", 0) as g_:
+    threading.Thread(target=g_.block, daemon=True).start()
+    time.sleep(1.5)
+    ck("轉檔等硬碟：不算卡住", gentle.beating("stitch"))
+    g_.cancel = lambda: True
+time.sleep(2)
+ck("硬碟忙：停在原地", len(seen_) == n5 and th.is_alive() and "硬碟忙" in str(staging._state.get("note")), str(staging._state.get("note")))
+P.data["disks"] = {L_[0]: {"busy": 5}}
+ck("硬碟閒了：自己接著搬完", until(lambda: not th.is_alive(), 20) and os.path.getsize(f0 + ".e") == 40 << 20)
+t_ = time.time()
+r_ = gentle.run([sys.executable, "-c", "import sys\nw=open(sys.argv[1],'wb')\nimport time\nfor i in range(100): w.write(b'0'*(1<<20)); w.flush(); time.sleep(.01)\nprint('done')", f0 + ".f"], (f0,), act="fix")
+ck("自己開的程式讀寫大檔也限速、做得完", r_.returncode == 0 and b"done" in r_.stdout and time.time() - t_ > 3, f"{time.time() - t_:.1f} 秒")
+del qa._fs_perf
+gentle.move(f0 + ".f", f0 + ".g")
+ck("搬檔：同一顆硬碟直接改名", os.path.exists(f0 + ".g") and not os.path.exists(f0 + ".f"))
+import shutil                                    # noqa: E402
+shutil.rmtree(td, ignore_errors=True)
+SRCM = {f: open(os.path.join(ROOT, "app", f), encoding="utf-8").read() for f in os.listdir(os.path.join(ROOT, "app")) if f.endswith(".py")}
+left = [f for f, t in SRCM.items() if any(w in t for w in ("shutil.move(", "shutil.copyfile(")) and f != "exeicon.py"]
+ck("沒有沒限速的搬檔", not left, str(left or ""))
 print("DISPATCHCHECK", "OK" if not bad else f"{len(bad)} 個問題：" + "、".join(bad), flush=True)
 os._exit(1 if bad else 0)

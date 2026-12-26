@@ -7,10 +7,10 @@
 from __future__ import annotations
 
 import os
-import shutil
 import time
 
 import core
+import gentle
 
 FAIL = "fail"
 
@@ -59,7 +59,7 @@ def move(cs: list[dict], why: str = "") -> dict:
                 if os.path.exists(tgt):
                     b, e = os.path.splitext(tgt)
                     tgt = f"{b}_{int(time.time())}{e}"
-                shutil.move(p, tgt)
+                gentle.move(p, tgt)                  # 同一顆硬碟＝改名；不同顆慢慢搬，完整才刪
                 n_ok += 1
             except OSError as e:
                 errs.append(f"{os.path.basename(p)}：{e.strerror or e}")

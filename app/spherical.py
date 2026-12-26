@@ -173,7 +173,11 @@ def inject_mp4(path: str, spatial_audio: int = 0) -> None:
     delta = len(new_moov) - moov[1]
     new_moov = build(delta)
     tmp = path + ".tmp"
-    with open(path, "rb") as src, open(tmp, "wb") as dst:
+    import time
+
+    import gentle
+    a_, p_ = gentle._act_now()
+    with gentle.Gov((path,), a_, p_, trickle_after=600) as g_, open(path, "rb") as src, open(tmp, "wb") as dst:      # 🐢
         for pos, size, typ in boxes:
             if typ == b"moov":
                 dst.write(new_moov)
@@ -181,9 +185,13 @@ def inject_mp4(path: str, spatial_audio: int = 0) -> None:
             src.seek(pos)
             left = size
             while left:
-                chunk = src.read(min(left, 1 << 24))
+                t_ = time.time()
+                chunk = src.read(min(left, gentle.CHUNK))
+                if not chunk:
+                    raise OSError("檔案讀到一半就沒了")
                 dst.write(chunk)
                 left -= len(chunk)
+                g_.step(len(chunk) * 2, time.time() - t_)
     os.replace(tmp, path)
 
 

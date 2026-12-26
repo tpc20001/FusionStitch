@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import threading
 import time
@@ -108,7 +107,8 @@ def run_fix(items: list[dict]) -> dict:
             tgt = dst / src.name
             if tgt.exists():
                 tgt = dst / f"{src.stem}_{int(time.time())}{src.suffix}"
-            shutil.move(str(src), str(tgt))
+            import gentle
+            gentle.move(str(src), str(tgt))
             n += 1
             core.log(f"outcheck: moved {src} -> {tgt}", "job_log.txt")
         except Exception as e:

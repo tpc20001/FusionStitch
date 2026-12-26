@@ -2,9 +2,11 @@
 
 公版客戶端 sched_client.py 是從 TikLive 照抄的（一字不改）；這個檔只做 FusionStitch 自己的部分：
   ・設定：sched_urls（中央網址，照順序試）、sched_key（金鑰，只存在本機 settings.json）、sched_machine（看不出是哪台才用）
-  ・整套只有一個 Dispatch（D()）；動作只有一個 'stitch'（360 轉檔；有用顯示卡接縫報 compute，否則 encode）
+  ・整套只有一個 Dispatch（D()）；動作：stitch（360 轉檔）、xfer（中繼複製和搬成品）、fix（補標記、檢查修補）
   ・開始一支之前 gate_new()（中央點頭才開）；轉的時候每格看 go()；份量用 share／cpu_share
   ・被停著：停在那一格等、照實報 wait；超過 10 分鐘或中央要卸 → 放回排隊把顯示卡讓出來（不算失敗）
+  ・按「繼續」（forced）＝最高優先：這邊的暫停、握手、時段、重試等待都解開；硬碟滿、記憶體不夠這種保護照舊
+  ・會停住轉檔的地方全在這裡：效能調度、使用者按暫停、轉檔時段、握手、剛打開等 3 分鐘、失敗等重試、匯入中、記憶體保護、硬碟滿
   ・舊的 Lv／上限／優先畫面 V2.94.0 拿掉了（ui 3）：先後、份量、停不停只有「效能調度」能調，這邊只顯示
   ・不是照中央的時候（沒設定、連不到、總開關關著）一律放行，照原本的握手（app_handshake）跑 —— 絕不卡死
 隱私：金鑰、帶 #v= 的網址不寫進 LOG、回報、試算表；note 只放數字（第幾支、幾倍速）。
@@ -36,13 +38,17 @@ def default_urls(machine: str) -> list:
     return ["https://desktop-797chjd.tail7f02d7.ts.net:9060", "http://desktop-797chjd.tail7f02d7.ts.net:9061"]
 
 
-def _jobs():
+def _queue():
     try:
         from PySide6.QtWidgets import QApplication
-        q = getattr(QApplication.instance(), "_fs_queue", None)
-        return list(q.jobs) if q is not None else []
+        return getattr(QApplication.instance(), "_fs_queue", None)
     except Exception:
-        return []
+        return None
+
+
+def _jobs():
+    q = _queue()
+    return list(q.jobs) if q is not None else []
 
 
 def _want(on: bool):
@@ -54,11 +60,46 @@ def _wanting() -> bool:
     return bool(_S["want"]) and time.time() - _S["want"] < 10
 
 
+def _block(js) -> tuple:
+    """不是調度停的，而是這邊自己停著：(原因, 是不是保護用的)。沒有回 ("", False)."""
+    import jobs as J
+    q = _queue()
+    if any(j.status == "running" for j in js):
+        return "", False
+    wait = [j for j in js if j.status == "queued"]
+    if wait:
+        try:
+            if q.importing():
+                return "還在匯入，全部進來才開始", False
+        except Exception:
+            pass
+        if getattr(q, "waiting_schedule", False) and not J.in_schedule():
+            return "不在你設定的轉檔時段", False
+        if getattr(q, "hs_hold", False) and not forced():
+            return "握手：同一台別的軟體先跑", False
+        if getattr(q, "mem_wait", False):
+            return "記憶體快滿了，先不開新的（保護）", True
+        nb = [getattr(j, "not_before", 0) or 0 for j in wait]
+        if nb and min(nb) > time.time():
+            return ("剛打開程式，等一下自己開始" if any(getattr(j, "hold", False) for j in wait) else "剛剛失敗，等一下自動重試"), False
+        return "", False
+    stop = [j for j in js if j.status == "paused"]
+    if stop:
+        k = [getattr(j, "pause_by", "") for j in stop]
+        if all(x == "disk" for x in k):
+            return "成品硬碟滿了（保護）", True
+        if all(x == "start" for x in k):
+            return "設定成打開程式不自動繼續", False
+        return "使用者在 FusionStitch 按了暫停", False
+    return "", False
+
+
 def _actions() -> list:
-    """這套「所有」的動作：只有 360 轉檔一個。進度說明只放數字."""
+    """這套「所有」的動作（順序＝預設先後）：360 轉檔、搬檔、修補。只放數字和原因，不放檔名、路徑."""
     js = _jobs()
     run = [j for j in js if j.status == "running"]
     queued = [j for j in js if j.status == "queued"]
+    paused = [j for j in js if j.status == "paused"]
     for j in run:
         _S["seen"].add(j.id)
     try:
@@ -69,6 +110,7 @@ def _actions() -> list:
         kind = "encode"
     a = {"id": ACT, "label": "360 轉檔", "kind": kind, "state": "idle"}
     held = hold()
+    a["q"] = len(queued) + len(paused) + (len(run) if held else 0)      # 還有幾支沒轉（停著的也算）
     if run:
         done = sum(1 for j in js if j.status == "done" and j.id in _S["seen"])
         n = done + len(run) + len(queued)
@@ -82,9 +124,62 @@ def _actions() -> list:
         except Exception:
             pass
         a.update(state="wait" if held else "run", prog=max(0, min(100, prog)), note=note)
-    elif _wanting():
+    elif queued and (held or _wanting()):
         a["state"] = "wait"
-    return [a]
+    else:
+        try:
+            b, prot = _block(js)
+        except Exception:
+            b, prot = "", False
+        if b:
+            a["block"] = b[:40]
+            if prot and queued:
+                a["state"] = "wait"
+    return [a, _act_xfer(), _act_fix()]
+
+
+def _act_xfer() -> dict:
+    a = {"id": "xfer", "label": "搬檔", "kind": "cpu", "state": "idle", "q": 0}
+    try:
+        import gentle
+        import staging
+        r = gentle.active("xfer")
+        a["q"] = staging.pending() + (1 if r and hold("xfer") else 0)
+        if r:
+            a["state"] = "wait" if r["wait"] else "run"
+            if r["wait"] and not hold("xfer"):
+                a["block"] = r["wait"].split("（還有")[0][:40]
+        elif a["q"]:
+            if hold("xfer"):
+                a["state"] = "wait"
+            elif gentle.fresh_wait() > 0:
+                a["block"] = "剛打開程式，等幾分鐘再搬"
+            elif "空間不足" in str(staging._state.get("note") or ""):
+                a["block"] = "硬碟空間不夠（保護）"
+        u = limit("xfer")
+        a["limit"] = {"unit": "MB/s", "now": round(r["mbs"], 1) if r and not r["wait"] else 0, "cap": u or 0, "set": [0, 10, 20, 40, 80]}
+    except Exception:
+        pass
+    return a
+
+
+def _act_fix() -> dict:
+    a = {"id": "fix", "label": "修補檢查", "kind": "cpu", "state": "idle", "q": 0}
+    try:
+        import colortag
+        import gentle
+        import repair
+        c, r = colortag._S, repair._S
+        if c.get("busy") or r.get("busy"):
+            g = gentle.active("fix")
+            h = hold("fix")
+            left = max(0, int(c.get("total") or 0) - int(c.get("done") or 0)) if c.get("busy") else 1
+            a.update(state="wait" if h or (g and g["wait"]) else "run", q=left if h else max(0, left - 1))
+            if g and g["wait"] and not h:
+                a["block"] = g["wait"].split("（還有")[0][:40]
+    except Exception:
+        pass
+    return a
 
 
 def _sys():
@@ -136,6 +231,14 @@ def _make(old=None):
             if u:
                 r["use"] = u
             return r
+
+        def step(self):
+            n = super().step()
+            try:
+                _after_reply(self)                         # 剛拿到新的回答：先停、放行、強制繼續馬上照做
+            except Exception as e:
+                core.log(f"dispatch reply: {type(e).__name__} {e}")
+            return n
     d = _FS(app=APP, ver="V" + core.APP_VERSION, urls=urls(), key=str(core.cfg("sched_key") or ""),
                     actions=_actions, machine=str(core.cfg("sched_machine") or "") or getattr(old, "machine", "") or None,
                     sys_fn=_sys, old_ui_removed=True)      # 舊的 Lv／效能上限畫面都拿掉了 → 回報 ui 3
@@ -205,9 +308,18 @@ def mode() -> str:
         return "off"
 
 
+def gated() -> bool:
+    """開新的一支之前要不要先問中央（調度開著、或使用者按了先停——先停不用等總開關）."""
+    d = _S["d"]
+    try:
+        return central() or (d is not None and d.held(ACT))
+    except Exception:
+        return False
+
+
 def gate_new(cancel=None) -> bool:
-    """要開始新的一支：先報成 wait，中央點頭才開（不是照中央的時候直接放行）."""
-    if not central():
+    """要開始新的一支：先報成 wait，中央點頭才開（沒在管的時候直接放行）."""
+    if not gated():
         _want(False)
         return True
     _want(True)
@@ -216,6 +328,95 @@ def gate_new(cancel=None) -> bool:
         _want(False)
         D().poke()
     return ok
+
+
+# ---------------------------------------------------------------- 停和繼續（共用規則 5）
+IDS = {ACT: "360 轉檔", "xfer": "搬檔", "fix": "修補檢查"}
+RAMP_S = 60.0
+
+
+def forced(aid: str = ACT) -> int:
+    """使用者在調度按過「繼續」（還沒再按先停）：別的軟體叫停的不聽."""
+    d = _S["d"]
+    try:
+        return d.forced(aid) if d is not None else 0
+    except Exception:
+        return 0
+
+
+def limit(aid: str) -> int:
+    """使用者在調度設的速度上限（MB/s；0＝沒設）."""
+    d = _S["d"]
+    try:
+        return int(d._a(aid).get("limit") or 0) if central() else 0
+    except Exception:
+        return 0
+
+
+def ramp() -> float:
+    """剛放行的前 1 分鐘慢慢加上去（0.25 → 1）."""
+    t = time.time() - _S.get("rel_t", 0.0)
+    return min(1.0, 0.25 + 0.75 * t / RAMP_S) if 0 <= t < RAMP_S else 1.0
+
+
+def _log(aid, txt):
+    core.log(f"🚦 {IDS.get(aid, aid)}：{txt}", "job_log.txt")
+
+
+def _after_reply(d) -> None:
+    if d._stop or not d.linked():
+        return
+    st = _S.setdefault("st", {})
+    seen = dict(core.cfg("sched_force_seen") or {})
+    for aid in IDS:
+        go, held = d.go(aid), d.held(aid)
+        o = st.get(aid)
+        if not go and (o is None or o["go"]):
+            _log(aid, f"被停（{'使用者在效能調度按了先停' if held else '效能調度：' + (d.reason(aid) or '先讓別的')}）")
+            st[aid] = {"go": False, "t": time.time(), "held": held}
+        elif go and o is not None and not o["go"]:
+            _log(aid, f"接著做（停了 {(time.time() - o['t']) / 60:.1f} 分鐘）")
+            if o["held"] and aid == ACT:
+                _S["rel_t"] = time.time()
+            st[aid] = {"go": True, "t": time.time(), "held": False}
+        elif o is None:
+            st[aid] = {"go": True, "t": time.time(), "held": False}
+        elif held:
+            o["held"] = True
+        if held and aid == ACT and core.cfg("sched_open"):
+            core.set_cfg("sched_open", False)
+        f = d.forced(aid)
+        if f > int(seen.get(aid) or 0):                    # 又按了一次「繼續」（存檔：重開還記得，不會重複解開）
+            seen[aid] = f
+            core.set_cfg("sched_force_seen", dict(seen))
+            _force(aid)
+
+
+def _force(aid: str) -> None:
+    """按了「繼續」＝最高優先：自己以前的暫停、別的軟體叫停的都解開（硬碟滿、記憶體不夠這種保護的照舊）."""
+    n = 0
+    if aid == ACT:
+        import jobs as J
+        q = _queue()
+        if q is not None:
+            for j in list(q.jobs):
+                if j.status == "paused" and getattr(j, "pause_by", "") != "disk":
+                    q.resume(j.id)
+                    n += 1
+            with q.cv:
+                for j in q.jobs:
+                    if j.status == "queued" and (getattr(j, "not_before", 0) or 0) > time.time():
+                        j.not_before, j.hold = 0.0, False
+                        n += 1
+            if not J.in_schedule(raw=True):
+                core.set_cfg("sched_open", True)          # 這一次不管轉檔時段（下一次到時段後恢復照設定）
+            _S["rel_t"] = time.time()
+            with q.cv:
+                q.cv.notify_all()
+    else:
+        import gentle
+        gentle.clear_rest()
+    _log(aid, "使用者在效能調度按了繼續" + (f"，解開 {n} 支" if n else ""))
 
 
 def cpu_share():
@@ -233,26 +434,26 @@ def level():
         import cpucap
         cap, cs = cpucap.active(), d.cpu_share()
         c = 100.0 if cs >= 100 else cs if cap is None else min(100.0, cs / cap * 100)
-        return max(0.05, min(1.0, min(d.share(ACT), c) / 100.0))
+        return max(0.05, min(1.0, min(d.share(ACT), c) / 100.0) * ramp())
     except Exception:
         return None
 
 
-def hold() -> bool:
-    """中央說這個動作現在不能跑（使用者按了「先停」、或要先讓別的）：轉檔停在原地等."""
+def hold(aid: str = ACT) -> bool:
+    """中央說這個動作現在不能跑（使用者按了「先停」、或要先讓別的）：停在原地等."""
     d = _S["d"]
     try:
-        return d is not None and not d.go(ACT)
+        return d is not None and not d.go(aid)
     except Exception:
         return False
 
 
-def why() -> str:
+def why(aid: str = ACT) -> str:
     """現在不能跑的原因（畫面顯示用的一句話）；沒有被停著回空字串."""
-    if not hold():
+    if not hold(aid):
         return ""
     try:
-        return "🚦 " + (_S["d"].reason(ACT) or "效能調度要這邊先等一下")
+        return "🚦 " + (_S["d"].reason(aid) or "效能調度要這邊先等一下")
     except Exception:
         return "🚦 效能調度要這邊先等一下"
 
