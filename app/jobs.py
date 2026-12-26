@@ -404,7 +404,7 @@ class Job:
     def to_dict(self):
         return {"id": self.id, "clip": self.clip, "opts": self.opts, "status": self.status,
                 "progress": self.progress, "message": self.message, "output": self.output,
-                "created": self.created, "pause_by": getattr(self, "pause_by", ""), "pause_t": getattr(self, "pause_t", 0)}
+                "created": self.created, "pause_by": getattr(self, "pause_by", ""), "pause_t": getattr(self, "pause_t", 0), "fail_t": getattr(self, "fail_t", 0)}
 
 
 _SAVE_LOCK = threading.Lock()
@@ -574,6 +574,7 @@ class JobQueue:
             if auto and d.get("status") in ("running", "queued"):
                 j.not_before, j.hold = time.time() + HOLD_S, True     # ⏳ 開程式先等 3 分鐘才自動繼續
             j.pause_by, j.pause_t = d.get("pause_by") or "", d.get("pause_t") or 0
+            j.fail_t = d.get("fail_t") or 0
             if st == "paused" and not j.pause_by:         # 舊版存的：看訊息分得出是硬碟滿還是使用者按的
                 j.pause_by = "start" if d.get("status") != "paused" else "disk" if "空間" in j.message else "user"
             self.jobs.append(j)
@@ -1034,6 +1035,7 @@ class JobQueue:
             _remove_parts(job.output)
         except Exception as e:
             job.status, job.message = "error", str(e)
+            job.fail_t = time.time()
             tb_ = traceback.format_exc()
             core.log(f"JOB {job.id} {job.output} FAILED\n{tb_}", "job_log.txt")
             # 🛟 保險：連續 3 次失敗、而且不是素材壞掉 → 這一輪加速的新做法全部先關掉（安全模式），照舊的方式轉

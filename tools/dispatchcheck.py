@@ -284,6 +284,8 @@ blob = os.urandom(1 << 20)
 with open(f0, "wb") as fh:
     for _ in range(40):
         fh.write(blob)
+import disks                                     # noqa: E402
+disks.kind = lambda p: ""                         # 假裝看不出是哪種硬碟（雲端每一台不一樣）
 C["share"] = 100
 t_ = time.time()
 gentle.copy_file(f0, f0 + ".b")
@@ -371,20 +373,26 @@ ck("總覽：現在、平均、沒被壓時幾倍速", abs(sp_["now"] - 3.0) < 0
 wk_ = {w["what"]: w for w in B_["work"]}
 ck("總覽：手上這支、還在等的（影片和照片分開）、失敗的也看得到", B_["cur"] == {"what": "360影片", "gb": 0.04, "h": 0.17}
    and wk_["360影片"]["n"] == 2 and wk_["360照片"]["n"] == 1 and "h" not in wk_["360照片"] and wk_["失敗 要你看"]["n"] == 1, str((B_["cur"], B_["work"])))
-ck("總覽：要老闆處理的事", B_["warn"] == ["1 支轉失敗（素材壞掉）", "成品硬碟只夠再放 1 支、請清出空間", "1 支的素材讀不到、硬碟可能沒接上"], str(B_["warn"]))
-ck("總覽：多久沒動自己最清楚", 6 <= B_["still_s"] <= 12, str(B_["still_s"]))
+ck("總覽：要使用者動手的事（最要緊的先報）", boss._B["warn"] == ["成品硬碟只夠再放 1 支、請清出空間", "1 支的素材讀不到、硬碟可能沒接上", "1 支轉失敗（素材壞掉）"]
+   and B_["ask"] == boss._B["warn"][0], str(boss._B["warn"]))
+ck("總覽：近一天失敗幾件", B_["bad"] == 1)
+ck("總覽：有在動就不報卡住", "still" not in B_)
+bj[0].beat_t = time.time() - 9.5 * 60
+sB = boss.stitch(bj, False)
+ck("總覽：9 分鐘沒動靜就報（不用等半小時）", sB["still"] == 9 and sB["speed"]["now"] == 0 and "still" not in boss.stitch(bj, True), str(sB.get("still")))
+bj[0].beat_t = time.time()
 hB = boss.stitch(bj, True)
-ck("總覽：被停著也報還有多少、不報現在速度", "now" not in hB["speed"] and hB["work"] and "left_s" not in hB and "still_s" not in hB)
+ck("總覽：被停著也報還有多少、不報現在速度", "now" not in hB["speed"] and hB["work"] and "left_s" not in hB)
 bj[0].t_fin0 = time.time()
 ck("總覽：合併的時候寫合併中", boss.stitch(bj, False)["cur"]["what"] == "360影片 合併中")
 ck("總覽：搬檔最近一天的平均速度", boss._day_mb("xfer").get("avg", 0) > 1 and boss._day_mb("xfer")["n"] >= 3, str(boss._day_mb("xfer")))
 ck("總覽：三個功能都有白話說明", until(lambda: all(a.get("about") for a in C["log"][-1]["actions"])))
 keep_ = lambda t, n: re.sub(r"[^\w\u3000-\u9fff %./+×\-()（）·、:：]", "", t)[:n].strip() == t      # 中央真的收下來的樣子（TikLive sched.py 的 _txt）
-ck("總覽：中央收下來一個字都不會少", all(keep_(t, 60) for t in boss.ABOUT.values()) and all(keep_(t, 40) for t in B_["warn"]), "")
+ck("總覽：中央收下來一個字都不會少", all(keep_(t, 60) for t in boss.ABOUT.values()) and all(keep_(t, 40) for t in boss._B["warn"] + [B_["ask"]]), "")
 txt_ = json.dumps(C["log"][-1]["actions"], ensure_ascii=False) + json.dumps(B_, ensure_ascii=False)
 ck("總覽：沒有檔名、路徑", ".mp4" not in txt_ and "a.bin" not in txt_ and ".nothere" not in txt_ and os.path.basename(td) not in txt_)
 V_ = boss.view(bj)
-ck("自己的畫面也是同一份數字", V_["warn"] == B_["warn"] and any("倍速" in x for x in V_["parts"]) and any(x.startswith("還有 4 支") for x in V_["parts"]), str(V_["parts"]))
+ck("自己的畫面也是同一份數字", V_["warn"] == boss._B["warn"] and any("倍速" in x for x in V_["parts"]) and any(x.startswith("還有 4 支") for x in V_["parts"]), str(V_["parts"]))
 import shutil                                    # noqa: E402
 shutil.rmtree(td, ignore_errors=True)
 SRCM = {f: open(os.path.join(ROOT, "app", f), encoding="utf-8").read() for f in os.listdir(os.path.join(ROOT, "app")) if f.endswith(".py")}

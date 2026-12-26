@@ -1,9 +1,9 @@
 """📋 共用規則 6：效能調度是使用者的總覽，每個功能都報清楚——多快、手上在做什麼、還有多少、大概還要多久.
 
 每個動作多帶 speed、cur、work、left_s、about（公版客戶端不用換，直接放進 actions）。算不出來的就不送，不亂填。
-FusionStitch 自己多送三樣（中央看不懂會略過；建議寫在專案文件「效能調度 FusionStitch 的建議（給 TikLive）」）：
-  ・warn：要老闆處理的事，一句一件，最多 3 件（轉失敗、硬碟放不下、素材讀不到、沒用到顯示卡）
-  ・still_s：多久沒有真的在動（秒）——自己最清楚，不用中央從進度猜
+另外多送（中央還看不懂的會略過，不會壞）：
+  ・still／bad／ask：名字和意思照 ComfyRemote V0.4.93 提的，兩套一樣，TikLive 做一次就好
+      still＝真的沒動靜幾分鐘（有卡住才帶）、bad＝近一天失敗幾件、ask＝要使用者自己動手才會好的一句話（40 字內）
   ・speed.full：沒有被壓的時候大概幾倍速（看得出「多分一點給它」值不值得）
 只放數字和種類，不放檔名、路徑、帳號。
 會碰硬碟的（檔案多大、影片多長、放不放得下）都在背景查，查過就記住：硬碟在睡也不會拖到每 5 秒一次的回報。
@@ -20,6 +20,7 @@ import core
 
 DAY = 86400.0
 WIN = 120.0                      # 「現在幾倍速」看最近 2 分鐘實際走了多少
+STILL_MIN = 8                    # 幾分鐘沒有任何動靜才算卡住（自己的保護是 15 分鐘會放掉重試）
 ABOUT = {"stitch": "把 GoPro Fusion 前後兩顆鏡頭的原檔接成 360 影片、轉好就可以傳 YouTube",
          "xfer": "先把素材複製到快的 SSD、轉好的影片再慢慢搬到成品資料夾",
          "fix": "檢查素材有沒有壞掉、剪掉壞的地方、幫轉好的影片補 360 和色彩標記"}
@@ -132,13 +133,8 @@ def _short_disk(jobs) -> str:
 
 
 def _warn(jobs) -> list:
-    """要老闆處理的事（不是「被停著」，是放著不管會出事的）."""
+    """要使用者處理的事，最要緊的在最前面（不是「被停著」，是放著不管會出事的）."""
     out = []
-    bad = [j for j in jobs if j.status == "error"]
-    if bad:
-        ws = [next((t for k, t in WHY if k in str(j.message)), "") for j in bad]
-        w = max(set(ws), key=ws.count)
-        out.append(f"{len(bad)} 支轉失敗（{w or '原因看佇列'}）")
     if any(j.status == "paused" and getattr(j, "pause_by", "") == "disk" for j in jobs):
         out.append("成品硬碟滿了、清出空間再按繼續")
     elif any(j.status in ("running", "queued") for j in jobs):      # 沒有工作的時候不去問硬碟（讓它睡）
@@ -151,6 +147,11 @@ def _warn(jobs) -> list:
     miss = sum(1 for j in jobs if j.status in ("running", "queued", "paused") and _I.get(j.id, {}).get("miss"))
     if miss:
         out.append(f"{miss} 支的素材讀不到、硬碟可能沒接上")
+    bad = [j for j in jobs if j.status == "error"]
+    if bad:
+        ws = [next((t for k, t in WHY if k in str(j.message)), "") for j in bad]
+        w = max(set(ws), key=ws.count)
+        out.append(f"{len(bad)} 支轉失敗（{w or '原因看佇列'}）")
     if core.cfg("engine") != "cpu" and any(j.status == "running" and "CPU 拼接" in str(getattr(j, "engine_desc", "")) for j in jobs):
         out.append("沒有用到顯示卡、會很慢")
     if core.cfg("safe_mode"):
@@ -258,10 +259,12 @@ def stitch(jobs, held: bool) -> dict:
             out["prog"] = int(sum(history.overall(j)["pct"] for j in run) / len(run) * 100)
         except Exception:
             pass
-        if not held:
-            bt = [getattr(j, "beat_t", 0) for j in run]
-            if all(bt):
-                out["still_s"] = int(max(0.0, time.time() - min(bt)))
+        bt = [getattr(j, "beat_t", 0) for j in run]
+        if not held and all(bt):
+            m = int((time.time() - min(bt)) / 60)
+            if m >= STILL_MIN:                             # 真的沒有任何動靜（不是慢、也不是被停著）
+                out["still"] = m
+                out["speed"] = dict(out.get("speed") or {"unit": "倍速"}, now=0)
         if "finish" in ph.values():
             import gentle
             p = gentle.pct("stitch")
@@ -279,8 +282,12 @@ def stitch(jobs, held: bool) -> dict:
     L = _left(js, held)
     if L:
         out["left_s"] = L
-    if _B["warn"]:
-        out["warn"] = list(_B["warn"])
+    n = sum(1 for j in jobs if j.status == "error" and time.time() - (getattr(j, "fail_t", 0) or j.created or 0) < DAY)
+    if n:
+        out["bad"] = n
+    a = next((w for w in _B["warn"] if not w.startswith("連續失敗過") and "備用" not in w), "")
+    if a:
+        out["ask"] = (a + ("、到 FusionStitch 看" if "轉失敗" in a else ""))[:40]
     return out
 
 
@@ -350,8 +357,8 @@ def xfer(r: dict | None, held: bool) -> dict:
     v = sp.get("now") or sp.get("avg")
     if left and v and not held:
         out["left_s"] = int(left / 1e6 / v) + 1
-    if r and not r["wait"] and not held:
-        out["still_s"] = int(r.get("still") or 0)
+    if r and not r["wait"] and not held and r.get("still", 0) >= STILL_MIN * 60:
+        out["still"] = int(r["still"] / 60)
     return out
 
 
@@ -373,8 +380,8 @@ def fix(r: dict | None) -> dict:
     elif p.get("busy"):
         out["cur"] = {"what": "檢查素材", "n": 1}
         out["prog"] = int(min(1.0, float(p.get("frac") or 0)) * 100)
-    if r and not r["wait"]:
-        out["still_s"] = int(r.get("still") or 0)
+    if r and not r["wait"] and r.get("still", 0) >= STILL_MIN * 60:
+        out["still"] = int(r["still"] / 60)
     return out
 
 
@@ -417,4 +424,4 @@ def view(jobs) -> dict:
         P.append(f"還有 {len(js)} 支" + (f"（{x}）" if x else ""))
     if s.get("left_s"):
         P.append(f"大約{clock(s['left_s'])} 做完")
-    return {"parts": P, "warn": list(s.get("warn") or [])}
+    return {"parts": P, "warn": list(_B["warn"])}
