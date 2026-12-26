@@ -89,7 +89,9 @@ def fresh_wait() -> float:
 class Gov:
     """一件搬檔的煞車。with Gov(...) as g: 每寫一塊叫 g.step(位元組, 花了幾秒)."""
 
-    def __init__(self, paths, act="xfer", prio=1, cancel=None, on_wait=None, stop=None, go=None, trickle_after=None):
+    def __init__(self, paths, act="xfer", prio=1, cancel=None, on_wait=None, stop=None, go=None, trickle_after=None,
+                 expect=0):
+        self.expect = expect                              # 總共要讀寫多少（知道的話就報得出幾 %）
         self.paths, self.act, self.prio = [str(p) for p in paths if p], act, prio
         self.cancel, self.on_wait, self._stop, self._go = cancel, on_wait, stop, go
         self.trickle_after = trickle_after                # 轉檔正在等的：等太久改成很慢地做（不會整個卡死）
@@ -97,6 +99,7 @@ class Gov:
         self.waiting = ""
         self.waited = 0.0
         self.total = 0
+        self.t_start = time.time()
 
     def __enter__(self):
         with _L:
@@ -106,12 +109,17 @@ class Gov:
     def __exit__(self, *a):
         with _L:
             _ACT.pop(id(self), None)
+        try:
+            import boss
+            boss.moved(self.act, self.total, time.time() - self.t_start)      # 最近 24 小時搬了多少、平均多快
+        except Exception:
+            pass
 
     def _mark(self, why="", mbs=None):
         with _L:
             r = _ACT.get(id(self))
             if r is not None:
-                r["t"], r["wait"] = time.time(), why
+                r["t"], r["wait"], r["pct"] = time.time(), why, (min(99, int(self.total / self.expect * 100)) if self.expect else None)
                 if why or self.total != r.get("total"):       # 停著等、或真的有在讀寫：不是卡住
                     r["beat"], r["total"] = time.time(), self.total
                 if mbs is not None:
@@ -258,7 +266,13 @@ def active(act: str) -> dict | None:
     if not L:
         return None
     r = next((x for x in L if not x["wait"]), L[0])
-    return {"wait": r["wait"], "mbs": r["mbs"], "n": len(L)}
+    return {"wait": r["wait"], "mbs": r["mbs"], "n": len(L), "still": max(0.0, time.time() - r["beat"])}
+
+
+def pct(act: str) -> int | None:
+    """這一類現在做到幾 %（知道總量的才有）."""
+    with _L:
+        return next((r["pct"] for r in _ACT.values() if r["act"] == act and r.get("pct") is not None), None)
 
 
 def beating(act: str = "stitch") -> bool:
@@ -322,11 +336,11 @@ def move(src: str, dst: str, act="xfer", prio=2) -> None:
 class _Proc:
     """看著一個 FFmpeg：讀寫太快、硬碟忙、被先停 → 讓它暫停；好了再放行."""
 
-    def __init__(self, p, paths, act, prio, cancel=None, timeout=None, on_wait=None):
+    def __init__(self, p, paths, act, prio, cancel=None, timeout=None, on_wait=None, expect=0, on_pct=None):
         self.p, self.done, self.timed_out, self.cancelled = p, threading.Event(), False, False
         self.busy_s = 0.0
         self.susp = False
-        self.timeout = timeout
+        self.timeout, self.on_pct = timeout, on_pct
         try:
             import psutil
             self.ps = psutil.Process(p.pid)
@@ -336,7 +350,8 @@ class _Proc:
         def cx():
             return self.done.is_set() or bool(cancel and cancel())
         self.user_cancel = cancel
-        self.g = Gov(paths, act, prio, cx, on_wait, self._stop, self._go, trickle_after=600 if act == "stitch" else None)
+        self.g = Gov(paths, act, prio, cx, on_wait, self._stop, self._go, trickle_after=600 if act == "stitch" else None,
+                     expect=expect)
         self.th = threading.Thread(target=self._loop, daemon=True, name="gentle-ff")
         self.th.start()
 
@@ -373,6 +388,8 @@ class _Proc:
                         n = last
                     g.step(max(0, n - last))
                     last = n
+                    if self.on_pct and g.expect:
+                        self.on_pct(min(99, int(g.total / g.expect * 100)))
                     self.busy_s = time.time() - t - g.waited
                     if self.timeout and self.busy_s > self.timeout * 4:     # （限速會變久：放寬；停著等的不算）
                         self.timed_out = True
@@ -396,7 +413,7 @@ def watch(p, paths, act=None, cancel=None) -> _Proc:
     return _Proc(p, paths, act or a, 0 if (act or a) == "stitch" else pr, cancel)
 
 
-def run(cmd, paths, timeout=None, act=None, cancel=None, on_wait=None) -> subprocess.CompletedProcess:
+def run(cmd, paths, timeout=None, act=None, cancel=None, on_wait=None, expect=0, on_pct=None) -> subprocess.CompletedProcess:
     """跟 subprocess.run(capture_output=True) 一樣，但讀寫大檔會慢慢來."""
     import ffm as ff
     a, pr = _act_now()
@@ -408,7 +425,7 @@ def run(cmd, paths, timeout=None, act=None, cancel=None, on_wait=None) -> subpro
         cpucap.tie(p.pid)
     except Exception:
         pass
-    w = _Proc(p, paths, a, 0 if a == "stitch" else pr, cancel, timeout, on_wait)
+    w = _Proc(p, paths, a, 0 if a == "stitch" else pr, cancel, timeout, on_wait, expect, on_pct)
     try:
         out, err = p.communicate()
     except BaseException:

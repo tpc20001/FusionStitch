@@ -53,7 +53,7 @@ class H(http.server.BaseHTTPRequestHandler):
         C["log"].append(rep)
         a = {k: C[k] for k in ("go", "unload", "share", "hold", "why")}
         b = json.dumps({"ok": True, "enabled": C["enabled"], "cpu_share": C["cpu"], "next_s": 2, 
-                        "actions": {"stitch": {**a, "tier": 2, "rank": 1, "force": C.get("force", 0)}, "xfer": C.get("xfer", {})}}).encode()
+                        "actions": {"stitch": {**a, "tier": 2, "rank": 1, "force": C.get("force", 0), **({"mode": C["mode"]} if C.get("mode") else {})}, "xfer": C.get("xfer", {})}}).encode()
         self.send_response(200); self.end_headers(); self.wfile.write(b)
 
 
@@ -256,6 +256,27 @@ time.sleep(5)
 ck("硬碟滿的保護：按繼續也不會解開", js3[2].status == "paused")
 for x in js3:
     q.cancel(x.id)
+# ---- 「放行（照常）」和「強制繼續」：放行照你設的轉檔時段，強制繼續不管
+lt_ = lambda h: time.strftime("%H:%M", time.localtime(time.time() + h * 3600))
+core.settings()["schedule"] = {"on": True, "start": lt_(2), "end": lt_(3)}
+dispatch.FORCE_LONG_S = 5.0
+j31 = jobs.Job(31, {"kind": "video", "num": "31", "front": []}, {"output": os.path.join(tempfile.gettempdir(), "dc_31.mp4")})
+j31.status, j31.pause_by = "paused", "user"
+q.jobs[:] = [j31]
+C["force"] = 5000
+ck("放行：解開這邊以前按的暫停", until(lambda: j31.status == "queued"))
+time.sleep(1)
+C["force"] = 0                                    # 放行的 force 只帶一下子
+time.sleep(5)
+ck("放行（照常）：不在轉檔時段就不開始，寫得出原因", not F.get(31) and until(lambda: "時段" in act().get("block", "") and "，" not in act().get("block", "")), str(act().get("block")))
+C.update(force=5500, mode="normal")
+time.sleep(8)
+ck("中央有講是放行：照中央講的，不會猜成強制", not dispatch.force_on() and not F.get(31))
+C.update(force=6000, mode="")
+ck("強制繼續：不在時段也開始轉", until(lambda: F.get(31, 0) > 5, 30))
+core.settings()["schedule"] = {}
+C["force"] = 0
+q.cancel(31)
 # ---- 搬檔
 td = tempfile.mkdtemp(prefix="dcg_")
 f0 = os.path.join(td, "a.bin")
@@ -315,6 +336,55 @@ ck("自己開的程式讀寫大檔也限速、做得完", r_.returncode == 0 and
 del qa._fs_perf
 gentle.move(f0 + ".f", f0 + ".g")
 ck("搬檔：同一顆硬碟直接改名", os.path.exists(f0 + ".g") and not os.path.exists(f0 + ".f"))
+# ================= 老闆的總覽（共用規則 6）
+import re                                        # noqa: E402
+import types                                     # noqa: E402
+
+import batches                                   # noqa: E402
+import boss                                      # noqa: E402
+import history                                   # noqa: E402
+import media                                     # noqa: E402
+media.timeline_nowait = lambda files: types.SimpleNamespace(duration=600.0, fps=30.0)
+now_ = time.time()
+history._cache = [{"time": now_ - 90000 - i, "duration": 900, "wall": 300, "speed": 1} for i in range(3)] + [      # 超過 24 小時：只拿來算「沒被壓」
+    {"time": now_ - 600, "duration": 1200, "wall": 600, "speed": 1, "output": "a", "throttled": True},
+    {"time": now_ - 300, "duration": 600, "wall": 600, "speed": 1, "output": "b", "throttled": True}]              # 跟上一支重疊 300 秒
+history._ver[0] += 1
+bj = [jobs.Job(i, {"kind": k, "num": str(i), "front": [f0]}, {"output": os.path.join(td, f"b{i}.mp4")}) for i, k in ((21, "video"), (22, "video"), (23, "photo"), (24, "video"), (25, "video"))]
+bj[0].status, bj[0].progress = "running", 0.10
+bj[0].t_prep0, bj[0].beat_t = now_ - 50, now_ - 7
+bj[0].est = types.SimpleNamespace(t0=now_ - 40, finish=now_ + 60, eta=lambda: 60.0)
+bj[3].status, bj[3].message = "error", "素材解碼失敗"
+bj[4].status, bj[4].clip = "queued", {"kind": "video", "num": "25", "front": [f0 + ".nothere"]}
+batches.summary = lambda: {"drives": [{"drive": "X:", "need": 100e9, "total": 1e12, "free": 40e9 + batches.MARGIN, "after": batches.MARGIN - 60e9}],
+                           "batches": [{"drive": {"drive": "X:"}, "spare_free": 0, "jobs": [21, 22, 23, 24, 25], "job_size": {21: 30e9, 22: 20e9, 23: 30e9, 25: 20e9}}]}
+until(lambda: not boss._B["busy"])
+boss._B["t"] = 0.0
+boss.stitch(bj, False)
+until(lambda: not boss._B["busy"] and boss._I.get(21, {}).get("s"))
+boss.stitch(bj, False)
+boss._W["q"][0] = (time.time() - 100, boss._W["q"][0][1])       # 當作 100 秒前量過
+bj[0].progress = 0.60                             # 600 秒的影片走了一半＝300 秒 ÷ 100 秒 ＝ 3 倍速
+B_ = boss.stitch(bj, False)
+sp_ = B_["speed"]
+ck("總覽：現在、平均、沒被壓時幾倍速", abs(sp_["now"] - 3.0) < 0.15 and sp_["avg"] == 2.0 and sp_["n"] == 2 and sp_["h"] == 0.5 and sp_["full"] == 3.0, str(sp_))
+wk_ = {w["what"]: w for w in B_["work"]}
+ck("總覽：手上這支、還在等的（影片和照片分開）、失敗的也看得到", B_["cur"] == {"what": "360影片", "gb": 0.04, "h": 0.17}
+   and wk_["360影片"]["n"] == 2 and wk_["360照片"]["n"] == 1 and "h" not in wk_["360照片"] and wk_["失敗 要你看"]["n"] == 1, str((B_["cur"], B_["work"])))
+ck("總覽：要老闆處理的事", B_["warn"] == ["1 支轉失敗（素材壞掉）", "成品硬碟只夠再放 1 支、請清出空間", "1 支的素材讀不到、硬碟可能沒接上"], str(B_["warn"]))
+ck("總覽：多久沒動自己最清楚", 6 <= B_["still_s"] <= 12, str(B_["still_s"]))
+hB = boss.stitch(bj, True)
+ck("總覽：被停著也報還有多少、不報現在速度", "now" not in hB["speed"] and hB["work"] and "left_s" not in hB and "still_s" not in hB)
+bj[0].t_fin0 = time.time()
+ck("總覽：合併的時候寫合併中", boss.stitch(bj, False)["cur"]["what"] == "360影片 合併中")
+ck("總覽：搬檔最近一天的平均速度", boss._day_mb("xfer").get("avg", 0) > 1 and boss._day_mb("xfer")["n"] >= 3, str(boss._day_mb("xfer")))
+ck("總覽：三個功能都有白話說明", until(lambda: all(a.get("about") for a in C["log"][-1]["actions"])))
+keep_ = lambda t, n: re.sub(r"[^\w\u3000-\u9fff %./+×\-()（）·、:：]", "", t)[:n].strip() == t      # 中央真的收下來的樣子（TikLive sched.py 的 _txt）
+ck("總覽：中央收下來一個字都不會少", all(keep_(t, 60) for t in boss.ABOUT.values()) and all(keep_(t, 40) for t in B_["warn"]), "")
+txt_ = json.dumps(C["log"][-1]["actions"], ensure_ascii=False) + json.dumps(B_, ensure_ascii=False)
+ck("總覽：沒有檔名、路徑", ".mp4" not in txt_ and "a.bin" not in txt_ and ".nothere" not in txt_ and os.path.basename(td) not in txt_)
+V_ = boss.view(bj)
+ck("自己的畫面也是同一份數字", V_["warn"] == B_["warn"] and any("倍速" in x for x in V_["parts"]) and any(x.startswith("還有 4 支") for x in V_["parts"]), str(V_["parts"]))
 import shutil                                    # noqa: E402
 shutil.rmtree(td, ignore_errors=True)
 SRCM = {f: open(os.path.join(ROOT, "app", f), encoding="utf-8").read() for f in os.listdir(os.path.join(ROOT, "app")) if f.endswith(".py")}

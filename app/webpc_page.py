@@ -553,6 +553,7 @@ ${["running","queued","paused","error"].includes(j.status)?`<button class="pill"
   BSEL=new Set([...BSEL].filter(x=>d.batches.some(b=>b.id===x)));
   h+=`<style>.qhero{border:2px solid #2b8ad8;border-radius:16px;background:linear-gradient(180deg,#0f2436,#0c1824);padding:10px 10px 4px;margin:10px 0 12px;box-shadow:0 0 0 3px rgba(43,138,216,.12)}
 .qhh{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin:0 2px 6px}.qhh>b{font-size:19px;color:#7cc4ff}.qfin{font-size:13.5px;color:#bfe3ff}.qfin b{color:#fff;font-size:15px}
+.qbos{display:flex;flex-wrap:wrap;gap:6px;margin:0 2px 8px}.qbos span,.qbos em{font-size:13.5px;font-style:normal;border-radius:9px;padding:3px 9px;background:#12304a;color:#cfe8ff}.qbos em{background:#3a2a10;color:#ffd08a;flex-basis:100%}
 .qhero .c{background:#0b1b2a;border-color:#2b6a9c}.qhero .c .nm{font-size:18px;color:#fff}.qhero .c .r2{font-size:14px}
 .qsec{border:1px solid var(--line);border-radius:14px;margin:10px 0;background:var(--card);overflow:hidden}.qsh{display:flex;gap:8px;align-items:center;padding:11px 12px;cursor:pointer}
 .qsh b{flex:1;color:var(--strong);font-size:15.5px}.qsec.cl .qsb{display:none}.qsec.cl .btar{transform:rotate(-90deg)}.qsb{padding:0 10px 10px}.qsb.panel{margin:0;border:0;border-radius:0}
@@ -601,6 +602,7 @@ ${withJobs?`<div class="btj">${L.map(j=>JC(j,b)).join("")}</div>`:""}</div>`;ret
   const qn={};let k=0;d.jobs.filter(j=>j.status==="queued").forEach(j=>qn[j.id]=++k);
   const fin=d.all_finish;
   let hero=`<div class="qhero"><div class="qhh"><b>🎬 正在轉檔</b>${fin?`<span class="qfin">⏱ 預計 <b>${fmtClk(fin.at)}</b> 全部完成 · 剩 ${fd(fin.at-Date.now()/1000)} · ${fin.n} 支</span>`:""}</div>`+
+   (d.boss&&(d.boss.parts.length||d.boss.warn.length)?`<div class="qbos">${d.boss.parts.filter(x=>!x.endsWith("做完")).map(x=>`<span>${esc(x)}</span>`).join("")}${d.boss.warn.map(x=>`<em>⚠ ${esc(x)}</em>`).join("")}</div>`:"")+
    (RUN.length?RUN.map(j=>{const sh=SHOT(j);return `<div class="hrow"><div class="hpic hlive" data-live="${j.id}"><img alt="" src="${LIVE[j.id]||"/api/jobpair?id="+j.id}" onload="this.style.opacity=1" onerror="qkImgErr(this)">${LIVE[j.id]?`<em class="hlv">● 即時畫面</em>`:""}</div><div class="hmain">${sh.d?`<div class="hshot">📅 ${esc(sh.d)} <b>${esc(sh.t)}</b> <span>GP${esc(j.num)}</span></div>`:""}${JC(j,bOf[j.id])}</div></div>`;}).join(""):`<div class="snote" style="margin:6px 2px">${WAIT.length?"準備中…":"沒有在轉的影片"}</div>`)+`</div>`;
   const TJ=j=>{const b=bOf[j.id],jf=b&&b.job_finish[j.id],js=b&&b.job_size[j.id],sh=SHOT(j);
     const st=j.status==="queued"?`<span class="tq">第 ${qn[j.id]} 個</span>`:j.status==="paused"?`<span class="tq tp">⏸ 暫停</span>`:`<span class="tq te">⚠ 失敗</span>`;

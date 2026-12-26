@@ -639,6 +639,11 @@ def queue_state() -> dict:
     except Exception:
         afin = None
     try:
+        import boss
+        bv = boss.view(all_)                       # 📋 總覽（跟效能調度同一份數字）
+    except Exception:
+        bv = None
+    try:
         import donefolder
         dfs = donefolder.status()
     except Exception:
@@ -649,7 +654,7 @@ def queue_state() -> dict:
             b["src"] = donefolder.batch_src(b.get("folder") or "")
     except Exception:
         pass
-    return {"pace": pst, "all_finish": afin, "donefolder": dfs, "relay_use": ru, "batches": bs["batches"], "drives": bs["drives"], "jobs": jobs_, "after": core.cfg("after_queue") or "none", "relay": relay,
+    return {"pace": pst, "boss": bv, "all_finish": afin, "donefolder": dfs, "relay_use": ru, "batches": bs["batches"], "drives": bs["drives"], "jobs": jobs_, "after": core.cfg("after_queue") or "none", "relay": relay,
             "cache_dir": core.cfg("cache_dir") or "", "cache_dir2": core.cfg("cache_dir2") or "",
             "dest": core.cfg("out_folder") if core.cfg("out_folder_mode") == "custom" else ""}
 

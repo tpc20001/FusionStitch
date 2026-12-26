@@ -832,6 +832,7 @@ class JobQueue:
             except Exception:
                 pass
             held_ = _dispatch_held(job)
+            job.beat_t = last if held_ is None else now       # 最後一次真的在動的時間（給效能調度看有沒有卡住）
             if held_ is not None:                      # 🚦 效能調度叫停：不是卡住，不算時間
                 last = now
                 if held_ and not (job.cancel or job.pause):
@@ -883,7 +884,10 @@ class JobQueue:
             return
         if not in_schedule():
             self.waiting_schedule = True
-            time.sleep(20)                    # outside the allowed hours: wait (the UI shows it)
+            for _ in range(10):               # outside the allowed hours: wait (the UI shows it)
+                time.sleep(2)
+                if in_schedule():             # 🚦 按了「強制繼續」：不用等滿 20 秒
+                    break
             return
         self.waiting_schedule = False
         with self.cv:
@@ -1084,13 +1088,15 @@ def _keep_awake(on: bool):
 
 def in_schedule(now=None, raw=False) -> bool:
     """Settings → 轉檔時段: only convert between start and end (crossing midnight allowed).
-    使用者在效能調度按了「繼續」（sched_open）：這一次不管時段，到了時段就恢復照設定."""
+    使用者在效能調度按「強制繼續」（一直帶著）的時候不管時段；「放行（照常）」還是照你設的時段."""
     ok = _in_schedule(now)
-    if raw or now is not None or not core.cfg("sched_open"):
+    if ok or raw or now is not None:
         return ok
-    if ok:
-        core.set_cfg("sched_open", False)
-    return True
+    try:
+        import dispatch
+        return dispatch.force_on()
+    except Exception:
+        return ok
 
 
 def _in_schedule(now=None) -> bool:
@@ -2128,7 +2134,10 @@ def run_video(job: Job):
         cmd += ["-tag:v", "hvc1"]
     cmd += ["-metadata", f"comment=Stitched with FusionStitch V{core.APP_VERSION} | expected={count / out_fps:.3f}s", tmp_out]
     import gentle
-    r = gentle.run(cmd, (str(lst), tmp_out), act="stitch")      # 🐢 合併大檔：慢慢讀寫，不把硬碟吃滿
+    size_ = sum(p.stat().st_size for p in plist)
+    r = gentle.run(cmd, (str(lst), tmp_out), act="stitch", expect=2 * size_,      # 🐢 合併大檔：慢慢讀寫，不把硬碟吃滿
+                   on_pct=lambda p: setattr(job, "detail", f"合併 {p}%"))
+    job.detail = ""
     if r.returncode:
         raise RuntimeError("合併失敗：" + r.stderr.decode(errors="replace")[-600:])
     if spec.get("type", "equirect") == "equirect":

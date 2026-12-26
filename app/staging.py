@@ -236,6 +236,26 @@ def _copy(src: str, dst: Path, progress=None, cancel=None, tmp: Path | None = No
             pos.unlink(missing_ok=True)
 
 
+def pending_size() -> tuple:
+    """(還有幾個成品在等搬, 共幾 bytes)，不含手上正在搬的那個."""
+    n, size, cur = 0, 0, (_state.get("move") or {}).get("src")
+    try:
+        for r in roots():
+            dd = r / "done"
+            if dd.is_dir():
+                for m in dd.glob("*.dest"):
+                    f = str(m)[:-5]
+                    if f != cur:
+                        try:
+                            size += os.path.getsize(f)
+                            n += 1
+                        except OSError:
+                            pass
+    except OSError:
+        pass
+    return n, size
+
+
 def pending() -> int:
     """還有幾個成品等著搬（給效能調度看）."""
     n = 0

@@ -2540,6 +2540,9 @@ class QueuePage(QWidget):
         self.after.currentIndexChanged.connect(lambda: set_cfg("after_queue", self.after.currentData()))
         top.addWidget(self.after)
         l.addLayout(top)
+        self.boss_lab = QLabel(""); self.boss_lab.setObjectName("sub"); self.boss_lab.setWordWrap(True)      # 📋 總覽（跟效能調度同一份數字）
+        self.boss_lab.setTextFormat(Qt.RichText); self.boss_lab.setVisible(False)
+        l.addWidget(self.boss_lab)
         # ⚙ 設定（中繼、成品、速度、效能調度、改名）收成一區，預設收合
         self.set_btn = QPushButton(); self.set_btn.setCheckable(True); self.set_btn.setObjectName("setfold")
         self.set_btn.setStyleSheet("QPushButton#setfold{text-align:left;padding:6px 10px;border:1px solid #252c35;border-radius:8px;background:#121821}"
@@ -2942,6 +2945,16 @@ class QueuePage(QWidget):
                               ("等待轉檔時段（設定 → 轉檔時段）" if waiting else
                                f"#{retry.id} 等待自動重試：{retry.message[:80]}" if retry else "閒置"))
                              + (f" · 還有 {n_act - (1 if run else 0)} 個排隊" if n_act > 1 else ""))
+        try:
+            import boss
+            bv = boss.view(js)
+            bt = "　｜　".join(bv["parts"]) + "".join(f"<br><span style='color:#ffb454'>⚠ {w}</span>" for w in bv["warn"])
+            bt = ("📋 " + bt) if bv["parts"] else bt[4:]
+        except Exception:
+            bt = ""
+        if bt != self.boss_lab.text():
+            self.boss_lab.setText(bt)
+            self.boss_lab.setVisible(bool(bt))
         sel = self.selected()
         j = q.get(sel[0]) if sel else run
         self.detail.setText(f"#{j.id} {j.title}：{(getattr(j, 'd_why', '') if j.status == 'running' else '') or j.message}" if j else "")
@@ -4179,6 +4192,7 @@ class MainWindow(QMainWindow):
         except Exception as e:
             core.log(f"srcrec: {e}")
         try:
+            import boss  # noqa: F401    📋 規則 6 的總覽數字（也是在畫面執行緒先載入）
             import sched_client         # 🚦 效能調度（公版 v3）：在畫面執行緒先載入（背景執行緒不要第一次 import）
             import cpucap               # 🚦 CPU 份量用核心數擋住、回報實際用量、FFmpeg 跟主程式一起結束
             cpucap.start()

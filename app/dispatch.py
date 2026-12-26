@@ -5,7 +5,8 @@
   ・整套只有一個 Dispatch（D()）；動作：stitch（360 轉檔）、xfer（中繼複製和搬成品）、fix（補標記、檢查修補）
   ・開始一支之前 gate_new()（中央點頭才開）；轉的時候每格看 go()；份量用 share／cpu_share
   ・被停著：停在那一格等、照實報 wait；超過 10 分鐘或中央要卸 → 放回排隊把顯示卡讓出來（不算失敗）
-  ・按「繼續」（forced）＝最高優先：這邊的暫停、握手、時段、重試等待都解開；硬碟滿、記憶體不夠這種保護照舊
+  ・按「放行（照常）」：這邊以前的暫停、重試等待解開一次，之後照順位、照轉檔時段
+  ・按「強制繼續」：再加上握手叫停、轉檔時段都不管，直到按放行或先停；硬碟滿、記憶體不夠這種保護照舊
   ・會停住轉檔的地方全在這裡：效能調度、使用者按暫停、轉檔時段、握手、剛打開等 3 分鐘、失敗等重試、匯入中、記憶體保護、硬碟滿
   ・舊的 Lv／上限／優先畫面 V2.94.0 拿掉了（ui 3）：先後、份量、停不停只有「效能調度」能調，這邊只顯示
   ・不是照中央的時候（沒設定、連不到、總開關關著）一律放行，照原本的握手（app_handshake）跑 —— 絕不卡死
@@ -13,6 +14,7 @@
 """
 from __future__ import annotations
 
+import re
 import sys
 import threading
 import time
@@ -74,7 +76,7 @@ def _block(js) -> tuple:
         except Exception:
             pass
         if getattr(q, "waiting_schedule", False) and not J.in_schedule():
-            return "不在你設定的轉檔時段", False
+            return "不在你設定的轉檔時段（按強制繼續會馬上轉）", False
         if getattr(q, "hs_hold", False) and not forced():
             return "握手：同一台別的軟體先跑", False
         if getattr(q, "mem_wait", False):
@@ -135,7 +137,26 @@ def _actions() -> list:
             a["block"] = b[:40]
             if prot and queued:
                 a["state"] = "wait"
-    return [a, _act_xfer(), _act_fix()]
+    _boss(a, lambda b: b.stitch(js, held))
+    if "merge" in a:                                       # 合併大檔會慢慢做：說明跟著動，不會被當成卡住
+        a["note"] = re.sub(r" [\d.]+ 倍速$", "", a.get("note", "")) + f" 合併 {a.pop('merge')}%"
+    out = [a, _act_xfer(), _act_fix()]
+    for x in out:                                          # 中央會把全形逗號拿掉，字會黏在一起：換成空格
+        for k in ("block", "about"):
+            if x.get(k):
+                x[k] = x[k].replace("，", " ")
+    return out
+
+
+def _boss(a: dict, fn) -> None:
+    """規則 6：多快、手上在做什麼、還有多少（算不出來就少報，不能拖累回報）."""
+    try:
+        import boss
+        a.update(fn(boss))
+    except Exception as e:
+        if not _S.get("boss_err"):
+            _S["boss_err"] = True
+            core.log(f"boss: {type(e).__name__} {e}")
 
 
 def _act_xfer() -> dict:
@@ -144,7 +165,8 @@ def _act_xfer() -> dict:
         import gentle
         import staging
         r = gentle.active("xfer")
-        a["q"] = staging.pending() + (1 if r and hold("xfer") else 0)
+        import boss
+        a["q"] = boss.pending() + (1 if r and hold("xfer") else 0)
         if r:
             a["state"] = "wait" if r["wait"] else "run"
             if r["wait"] and not hold("xfer"):
@@ -158,6 +180,7 @@ def _act_xfer() -> dict:
                 a["block"] = "硬碟空間不夠（保護）"
         u = limit("xfer")
         a["limit"] = {"unit": "MB/s", "now": round(r["mbs"], 1) if r and not r["wait"] else 0, "cap": u or 0, "set": [0, 10, 20, 40, 80]}
+        _boss(a, lambda b: b.xfer(r, hold("xfer")))
     except Exception:
         pass
     return a
@@ -169,6 +192,7 @@ def _act_fix() -> dict:
         import colortag
         import gentle
         import repair
+        _boss(a, lambda b: b.fix(gentle.active("fix")))
         c, r = colortag._S, repair._S
         if c.get("busy") or r.get("busy"):
             g = gentle.active("fix")
@@ -196,6 +220,9 @@ def _sys():
         out = {k: round(float(v)) for k, v in out.items() if isinstance(v, (int, float))}
         if vr:
             out["vram"] = vr
+        dk = [{"n": str(L)[:1], "busy": round(float(v.get("busy") or 0))} for L, v in (d.get("disks") or {}).items() if isinstance(v, dict)]
+        if dk:                                             # 中央用同一台最新回報的那一套：少報這一欄，調度的「硬碟」就會一下有一下沒有
+            out["disk"] = dk[:16]
         return out or None
     except Exception:
         return None
@@ -366,6 +393,8 @@ def _log(aid, txt):
 def _after_reply(d) -> None:
     if d._stop or not d.linked():
         return
+    fresh = d.ok_t != _S.get("ok_seen")                    # 這一次真的有拿到新的回答（斷線時不算）
+    _S["ok_seen"] = d.ok_t
     st = _S.setdefault("st", {})
     seen = dict(core.cfg("sched_force_seen") or {})
     for aid in IDS:
@@ -383,20 +412,45 @@ def _after_reply(d) -> None:
             st[aid] = {"go": True, "t": time.time(), "held": False}
         elif held:
             o["held"] = True
-        if held and aid == ACT and core.cfg("sched_open"):
-            core.set_cfg("sched_open", False)
         f = d.forced(aid)
+        if fresh:
+            _force_kind(d, aid, f)
         if f > int(seen.get(aid) or 0):                    # 又按了一次「繼續」（存檔：重開還記得，不會重複解開）
             seen[aid] = f
             core.set_cfg("sched_force_seen", dict(seen))
             _force(aid)
 
 
+FORCE_LONG_S = 66.0       # 「放行」的 force 中央只帶 60 秒；比這久還在＝「強制繼續」
+
+
+def _force_kind(d, aid: str, f: int) -> None:
+    """分出是「放行（照常）」還是「強制繼續」：中央有給 mode 就照它，沒有就看 force 帶多久（存檔：重開馬上知道）."""
+    fs = _S.setdefault("fs", {})
+    if not f:
+        fs.pop(aid, None)
+        return
+    if fs.get(aid, (0, 0))[0] != f:
+        fs[aid] = (f, time.time())
+    m = str(d._a(aid).get("mode") or "")
+    if (m == "force") if m else (time.time() - fs[aid][1] > FORCE_LONG_S):
+        long = dict(core.cfg("sched_force_long") or {})
+        if int(long.get(aid) or 0) != f:
+            long[aid] = f
+            core.set_cfg("sched_force_long", long)
+            _log(aid, "是強制繼續：先不管轉檔時段、別的軟體叫停也不聽")
+
+
+def force_on(aid: str = ACT) -> bool:
+    """使用者按的是「強制繼續」（一直帶著），不是「放行（照常）」."""
+    f = forced(aid)
+    return bool(f) and int((core.cfg("sched_force_long") or {}).get(aid) or 0) == f
+
+
 def _force(aid: str) -> None:
-    """按了「繼續」＝最高優先：自己以前的暫停、別的軟體叫停的都解開（硬碟滿、記憶體不夠這種保護的照舊）."""
+    """按了「放行」或「強制繼續」：自己以前的暫停解開一次（硬碟滿、記憶體不夠這種保護的照舊）."""
     n = 0
     if aid == ACT:
-        import jobs as J
         q = _queue()
         if q is not None:
             for j in list(q.jobs):
@@ -408,15 +462,13 @@ def _force(aid: str) -> None:
                     if j.status == "queued" and (getattr(j, "not_before", 0) or 0) > time.time():
                         j.not_before, j.hold = 0.0, False
                         n += 1
-            if not J.in_schedule(raw=True):
-                core.set_cfg("sched_open", True)          # 這一次不管轉檔時段（下一次到時段後恢復照設定）
             _S["rel_t"] = time.time()
             with q.cv:
                 q.cv.notify_all()
     else:
         import gentle
         gentle.clear_rest()
-    _log(aid, "使用者在效能調度按了繼續" + (f"，解開 {n} 支" if n else ""))
+    _log(aid, "使用者在效能調度按了放行或強制繼續" + (f"，解開 {n} 支" if n else ""))
 
 
 def cpu_share():
