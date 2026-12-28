@@ -168,6 +168,13 @@ def _compute():
     _g.update(d=d, t=now)
     try:
         import app_handshake as HS
+        try:                                           # 效能取樣已經有數字：直接用，不用再開 nvidia-smi
+            from PySide6.QtWidgets import QApplication
+            g_ = dict(getattr(getattr(QApplication.instance(), "_fs_perf", None), "gpu", {}) or {})
+            if g_.get("gpu") is not None and now - float(g_.get("t") or 0) < 5:
+                HS._GPU.update(t=time.time(), v=float(g_["gpu"]), **({"busy_t": now} if g_["gpu"] >= 25 else {}))
+        except Exception:
+            pass
         if hasattr(HS, "gpu_util"):
             _g["gpu"] = HS.gpu_util()
     except Exception:

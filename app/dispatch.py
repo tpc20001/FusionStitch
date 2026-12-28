@@ -267,7 +267,7 @@ def _make(old=None):
                 core.log(f"dispatch reply: {type(e).__name__} {e}")
             return n
     d = _FS(app=APP, ver="V" + core.APP_VERSION, urls=urls(), key=str(core.cfg("sched_key") or ""),
-                    actions=_actions, machine=str(core.cfg("sched_machine") or "") or getattr(old, "machine", "") or None,
+                    actions=_actions, machine=str(core.cfg("sched_machine") or "") or getattr(old, "machine", "") or which_machine() or None,
                     sys_fn=_sys, old_ui_removed=True)      # 舊的 Lv／效能上限畫面都拿掉了 → 回報 ui 3
     if old is not None and old.key == d.key:               # 熱更新：先沿用上一次的回答，中間不會有幾秒當成「沒在管」
         d.r, d.ok_t, d.url, d.acked = old.r, old.ok_t, old.url if old.url in d.urls else "", dict(old.acked)
@@ -491,9 +491,19 @@ def level():
         return None
 
 
+def _bye() -> bool:
+    try:
+        import bye
+        return bye.going()
+    except Exception:
+        return False
+
+
 def hold(aid: str = ACT) -> bool:
     """中央說這個動作現在不能跑（使用者按了「先停」、或要先讓別的）：停在原地等."""
     d = _S["d"]
+    if _bye():                                             # 🌙 Windows 要關機：搬檔、轉檔都停在原地
+        return True
     try:
         return d is not None and not d.go(aid)
     except Exception:
@@ -504,6 +514,8 @@ def why(aid: str = ACT) -> str:
     """現在不能跑的原因（畫面顯示用的一句話）；沒有被停著回空字串."""
     if not hold(aid):
         return ""
+    if _bye():
+        return "🌙 電腦要關機，先停在這裡"
     try:
         return "🚦 " + (_S["d"].reason(aid) or "效能調度要這邊先等一下")
     except Exception:
@@ -570,6 +582,13 @@ def ping(url: str) -> bool:
 
 def which_machine() -> str:
     import sched_client as SC
+    try:
+        import nvml
+        m = nvml.which_machine()                           # 直接問驅動，不用開 nvidia-smi
+        if m:
+            return m
+    except Exception:
+        pass
     return SC.which_machine()
 
 

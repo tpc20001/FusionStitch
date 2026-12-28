@@ -1,8 +1,8 @@
 """Computer performance sampler (CPU, RAM, NVIDIA GPU engines, disks per drive letter).
 
 One sampler per program (kept on the QApplication so hot updates share it).
-GPU numbers come from a long-running `nvidia-smi -lms` process (no polling
-cost); disk throughput is mapped from physical disks to drive letters with
+GPU numbers come straight from the driver (nvml.py); only when that fails from a
+long-running `nvidia-smi -lms` process; disk throughput is mapped from physical disks to drive letters with
 IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, so a RAID volume sums its members.
 """
 from __future__ import annotations
@@ -67,8 +67,17 @@ def fixed_drives() -> list[str]:
     return sorted(set(out))
 
 
+def _machine() -> str:
+    """這台的代號（3060…）：有兩張卡時看哪一張用的."""
+    try:
+        import dispatch
+        return str(getattr(dispatch._S.get("d"), "machine", "") or "")
+    except Exception:
+        return ""
+
+
 class PerfSampler:
-    VER = 1
+    VER = 2
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -86,10 +95,41 @@ class PerfSampler:
         threading.Thread(target=self._gpu_loop, daemon=True, name="perf-gpu").start()
         threading.Thread(target=self._loop, daemon=True, name="perf").start()
 
-    # ---- GPU via nvidia-smi (streams one line per second)
+    # ---- GPU：直接問驅動（nvml.dll），不用開別的程式；問不到才用 nvidia-smi（streams one line per second)
+    def _nvml_loop(self) -> bool:
+        """一直讀到程式結束回 True；這台用不了回 False."""
+        import nvml
+        bad = 0
+        while not self.stop:
+            t = time.time()
+            try:
+                g = nvml.read(_machine())
+            except Exception:
+                g = None
+            if g is None:
+                bad += 1
+                if bad >= 5:                       # 驅動剛更新、顯示卡重設：先等幾次
+                    return False
+                time.sleep(0 if bad == 1 and not self.gpu else 3)
+                continue
+            bad = 0
+            self.gpu_name = g.pop("name") or self.gpu_name
+            tr = g.pop("tr")
+            g.update(throttle=throttle_text(tr), t=time.time())
+            with self.lock:
+                self.gpu = g
+            time.sleep(max(0.2, 1.0 - (time.time() - t)))
+        return True
+
     def _gpu_loop(self):
+        try:
+            import nvml
+            if nvml.names() and self._nvml_loop():
+                return
+        except Exception:
+            pass
         exe = shutil.which("nvidia-smi")
-        if not exe:
+        if not exe or self.stop:
             return
         fields = list(GPU_FIELDS)
         try:

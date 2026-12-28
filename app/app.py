@@ -81,7 +81,22 @@ def web_remote():
 def perf_sampler():
     import perf
     s = shared("_fs_perf", perf.PerfSampler)
+    if getattr(s, "VER", 0) != perf.PerfSampler.VER:        # 熱更新：換成新的取樣方式（舊的停掉，圖表的歷史接著用）
+        n = perf.PerfSampler()
+        n.hist.update({k: type(v)(v, v.maxlen) for k, v in dict(s.hist).items()})
+        n.gpu, n.gpu_name, n.job_info, n.data = dict(s.gpu), s.gpu_name, s.job_info, dict(s.data)
+        QApplication.instance()._fs_perf = n
+        s.shutdown()
+        s = n
     return s
+
+
+def _bye() -> bool:
+    try:
+        import bye
+        return bye.going()
+    except Exception:
+        return False
 
 
 class Bus(QObject):
@@ -4062,12 +4077,17 @@ class MainWindow(QMainWindow):
             gcmain.start(QApplication.instance())
         except Exception as e:
             core.log(f"gcmain: {e}")
+        try:                                 # 🌙 共用規則 8：Windows 要關機時自己收工，不再開 PowerShell 這類小程式
+            import bye
+            bye.start()
+        except Exception as e:
+            core.log(f"bye: {type(e).__name__} {e}")
         _t_pre = time.perf_counter()
         import importlib as _il              # 🛟 背景執行緒會用到的模組先在畫面執行緒載好：PySide6 的 import 掛勾
         for _m in ("bgwork", "fscache", "disks", "staging", "hsbridge", "app_handshake", "pace", "freezewatch", "prio",
                    "perfprobe", "cloudlog", "srcrec", "donefolder", "donemark", "colortag", "framepair", "history",
                    "batches", "projects", "media", "ffm", "logsum", "outcheck", "naming", "autotune", "seamflow",
-                   "thumbs", "imageio_util", "updater", "problems", "failmove", "webpc"):
+                   "thumbs", "imageio_util", "updater", "problems", "failmove", "webpc", "nvml"):
             try:                             #    多條執行緒同時第一次 import 時，偶爾讓程式整個掛掉（0xC0000409）
                 _il.import_module(_m)
             except Exception:
@@ -4806,7 +4826,7 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def closeEvent(self, e):
-        if self._handoff:
+        if self._handoff or _bye():                 # 🌙 Windows 要關機：不縮到系統匣、不問問題，直接關
             e.accept()
             return
         # ✕ = 縮到系統匣在背景繼續（跟使用者其他軟體一樣）；真的要結束：系統匣圖示按右鍵 →「結束 FusionStitch」
@@ -4824,7 +4844,7 @@ class MainWindow(QMainWindow):
 
     def quit_app(self, force=False):
         q = job_queue()
-        if q.busy() and not force:
+        if q.busy() and not force and not _bye():
             r = QMessageBox.question(self, "結束 FusionStitch",
                                      "還有轉檔工作。\n結束後，下次開啟程式會從中斷處繼續（已完成的部分不會重做）。\n\n確定結束？")
             if r != QMessageBox.Yes:

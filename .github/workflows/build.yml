@@ -59,6 +59,13 @@ jobs:
           mkdir -p tools/ffmpeg && touch tools/ffmpeg/ffmpeg.exe tools/ffmpeg/ffprobe.exe
           python tools/dispatchcheck.py
           rm -rf tools/ffmpeg
+      - name: 檢查關機收工（真的送 Windows 的關機通知給它；不對就不發）
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          mkdir -p tools/ffmpeg && touch tools/ffmpeg/ffmpeg.exe tools/ffmpeg/ffprobe.exe
+          python tools/byecheck.py
+          rm -rf tools/ffmpeg
       - name: 檢查手機網頁的 JavaScript（壞了就不發）
         shell: bash
         run: |

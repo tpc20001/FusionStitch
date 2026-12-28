@@ -65,6 +65,14 @@ def check(p: Path) -> list[str]:
     return out
 
 
+def _bye() -> bool:
+    try:
+        import bye
+        return bye.going()
+    except Exception:
+        return False
+
+
 def scan_async(folders) -> dict:
     if _C["scanning"]:
         return {"ok": True}
@@ -82,6 +90,9 @@ def scan_async(folders) -> dict:
         try:
             for p in files:
                 k = check(p)
+                if _bye():                              # 🌙 要關機了：讀不到不是檔案壞，這次的結果不算
+                    res = None
+                    break
                 if k:
                     res.append({"path": str(p), "name": p.name, "kinds": k, "txt": "、".join(KIND[x] for x in k),
                                 "fix": all(x in FIXABLE for x in k)})

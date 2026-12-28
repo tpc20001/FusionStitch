@@ -327,6 +327,19 @@ class Cancelled(Exception):
     pass
 
 
+def _bye() -> bool:
+    try:
+        import bye
+        return bye.going()
+    except Exception:
+        return False
+
+
+def bye_msg() -> str:
+    import bye
+    return bye.MSG if bye.going() else ""
+
+
 class DiskFull(Exception):
     pass
 
@@ -612,12 +625,18 @@ class JobQueue:
         try:
             with self.lock:
                 js = [j for j in self.jobs if j.status != "cancelled"]
+            fix = None
+            if _bye():
+                import bye
+                fix = bye.saved
             # 🖱 幾百支完成的工作每次存都要重新轉成文字（佔著 Python 幾十毫秒，主程式頓一下）：
             #   完成／失敗的不會再變，轉一次就記住
             cache = self.__dict__.setdefault("_jcache", {})
             parts = []
             for j in js:
-                if j.status in ("done", "error"):
+                if fix is not None:                     # 🌙 關機中：在轉的存成排隊，不會存成失敗
+                    parts.append(json.dumps(fix(j.id, j.to_dict()), ensure_ascii=False))
+                elif j.status in ("done", "error"):
                     sig = (j.status, j.message, j.output, j.progress)
                     hit = cache.get(j.id)
                     if hit is None or hit[0] != sig:
@@ -870,6 +889,9 @@ class JobQueue:
         """Start the next queued job when there is room: up to 「同時處理幾支」 jobs, and a new one only
         when every running job is past its preparation. So the jobs interleave: one prepares (CPU,
         disk) or finishes (join, move) while another converts on the GPU; the GPU stage takes turns."""
+        if _bye():                            # 🌙 Windows 要關機：不開始新的（取消關機就接著做）
+            time.sleep(0.5)
+            return
         with self.cv:
             if not any(j.status == "queued" for j in self.jobs):
                 if not any(j.status == "running" for j in self.jobs):
@@ -1024,7 +1046,9 @@ class JobQueue:
                     _remove_parts(job.output)
                 else:
                     job.pause = False
-                    job.status, job.message = "queued", "🚦 效能調度先停著，放行後會自動從中斷處繼續"
+                    job.status, job.message = "queued", (
+                        bye_msg() or ("等待中（會從中斷處繼續）" if getattr(job, "bye_stop", False) else "🚦 效能調度先停著，放行後會自動從中斷處繼續"))
+                    job.bye_stop = False
             elif getattr(job, "schedule_paused", False):
                 job.schedule_paused = False
                 job.status, job.message = "queued", "超出轉檔時段，到時間會自動從中斷處繼續"
@@ -1034,6 +1058,12 @@ class JobQueue:
             job.status, job.message = "cancelled", "已取消"
             _remove_parts(job.output)
         except Exception as e:
+            if _bye():                        # 🌙 關機時 FFmpeg 先被 Windows 收掉、或不准再開程式：不算失敗，開機後接著轉
+                core.log(f"JOB {job.id} 關機時停下（{type(e).__name__}: {str(e)[:120]}），不算失敗", "job_log.txt")
+                job.pause = job.dispatch_paused = False
+                job.status, job.message = "queued", bye_msg()
+                self.save()
+                return
             job.status, job.message = "error", str(e)
             job.fail_t = time.time()
             tb_ = traceback.format_exc()
@@ -1950,6 +1980,9 @@ def run_video(job: Job):
                             bk = _get_frame(rb, job, last)
                             tm_["read"] += time.perf_counter() - t_
                             if fr is None or bk is None:
+                                if _bye():             # 🌙 關機時解碼器先被收掉：不是影片到底了
+                                    job.dispatch_paused = True
+                                    raise Paused()
                                 err = rf.error or rb.error
                                 if err:
                                     raise RuntimeError("解碼失敗：" + err)
