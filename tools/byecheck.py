@@ -48,6 +48,7 @@ X int nvmlDeviceGetCount_v2(unsigned*n){*n=2;return 0;}
 X int nvmlDeviceGetHandleByIndex_v2(unsigned i,void**h){*h=(void*)(0x7ff000000000ULL+i);return 0;}
 #define I(h) ((int)((U)(h)&15))
 X int nvmlDeviceGetName(void*h,char*b,unsigned n){strncpy(b,I(h)?"NVIDIA GeForce GTX 1080 Ti":"NVIDIA GeForce RTX 3060",n);return 0;}
+X int nvmlDeviceGetUUID(void*h,char*b,unsigned n){strncpy(b,I(h)?"GPU-bbbb":"GPU-aaaa",n);return 0;}
 X int nvmlDeviceGetMemoryInfo(void*h,U*m){m[0]=(U)(I(h)?11:12)<<30;m[1]=m[0]-m[2];m[2]=3ULL<<30;return 0;}
 typedef struct{unsigned v;U t,r,f,u;}M2;
 X int nvmlDeviceGetMemoryInfo_v2(void*h,M2*m){if(m->v!=(sizeof(M2)|(2u<<24)))return 25;m->t=(U)(I(h)?11:12)<<30;m->u=2ULL<<30;return 0;}
@@ -92,6 +93,7 @@ if gcc:
     subprocess.Popen.__init__ = lambda self, a, *x, **k: (seen.append(str(a)), PO(self, a, *x, **k))[1]
     s = perf.PerfSampler()
     ck("顯示卡：有數字、寫得出降頻原因、沒有開 nvidia-smi", until(lambda: s.gpu.get("gpu") == 55 and s.gpu["throttle"] == "功耗上限") and not seen, str(seen))
+    ck("兩張卡：FFmpeg 固定用 3060 那張", until(lambda: os.environ.get("CUDA_VISIBLE_DEVICES") == "GPU-aaaa"), str(os.environ.get("CUDA_VISIBLE_DEVICES")))
     s.shutdown()
     subprocess.Popen.__init__ = PO
 

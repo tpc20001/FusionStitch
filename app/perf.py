@@ -124,7 +124,13 @@ class PerfSampler:
     def _gpu_loop(self):
         try:
             import nvml
-            if nvml.names() and self._nvml_loop():
+            ns = nvml.names()
+            if len(ns) > 1:
+                nm = nvml.pin(_machine() or nvml.which_machine())
+                if nm:
+                    import core
+                    core.log(f"🎮 這台有 {len(ns)} 張顯示卡：轉檔固定用 {nm}")
+            if ns and self._nvml_loop():
                 return
         except Exception:
             pass

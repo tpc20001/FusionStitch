@@ -460,6 +460,9 @@ def _dispatch_held(job):
         job.d_hold_t = getattr(job, "d_hold_t", 0.0) or now
         job.d_why = dispatch.why()
         parked = now - getattr(job, "d_parked", 0.0) < 3        # 真的停在轉檔的格子上（準備、合併中的不動它）
+        if not parked and dispatch.stop_now() and now - job.d_hold_t > 2 and not getattr(job, "t_fin0", None) \
+                and now - getattr(job, "d_idle", 0.0) > 3:
+            return True                                         # 🚦 要馬上停，可是還在準備（停不在原地）：放回排隊，之後重新準備
         return bool(parked and dispatch.must_release(now - job.d_hold_t))
     except Exception:
         return None
@@ -476,6 +479,7 @@ def _gpu_acquire(job):
             if job.pause:
                 raise Paused()
             job.message = dispatch.why() or job.message
+            job.d_idle = time.time()           # 準備好了、只是在等（沒用顯示卡）：不用再停它
             time.sleep(0.5)
     except ImportError:
         pass

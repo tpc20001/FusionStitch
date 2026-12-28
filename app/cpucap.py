@@ -18,6 +18,7 @@ import core
 
 MINE = ("ffmpeg", "ffprobe")
 _K: dict = {}
+WAKE = threading.Event()                  # 效能調度改了份量：馬上再算一次
 _S = {"use": None, "cores": None, "prev": None, "asked": None}
 
 
@@ -209,5 +210,8 @@ def start() -> None:
                 tick()
             except Exception:
                 pass
-            time.sleep(3)
+            WAKE.wait(3)
+            if WAKE.is_set():
+                WAKE.clear()
+                time.sleep(0.05)
     threading.Thread(target=loop, daemon=True, name="cpucap").start()

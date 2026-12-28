@@ -51,7 +51,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not C["up"]:
             self.send_response(503); self.end_headers(); return
         C["log"].append(rep)
-        a = {k: C[k] for k in ("go", "unload", "share", "hold", "why")}
+        a = {**{k: C[k] for k in ("go", "unload", "share", "hold", "why")}, **({"now": 1} if C.get("now") else {})}
         b = json.dumps({"ok": True, "enabled": C["enabled"], "cpu_share": C["cpu"], "next_s": 2, 
                         "actions": {"stitch": {**a, "tier": 2, "rank": 1, "force": C.get("force", 0), **({"mode": C["mode"]} if C.get("mode") else {})}, "xfer": C.get("xfer", {})}}).encode()
         self.send_response(200); self.end_headers(); self.wfile.write(b)
@@ -143,6 +143,33 @@ time.sleep(4)
 ck("還沒放行就不會自己開始", F[1] == n1 and j.status == "queued" and j.retries == 0)
 C.update(go=True, unload=False, why="")
 ck("放行：自己從中斷處繼續", until(lambda: F[1] > n1 + 20))
+keep_run = jobs.run_video                          # 中央說「馬上停」（now＝1）：還在準備的（不會停在格子上）也要停
+
+
+def prep(job):
+    while not job.pause:
+        time.sleep(0.05)
+    raise jobs.Paused()
+
+
+q.pause(1)
+until(lambda: j.status == "paused")
+jobs.run_video = prep
+C.update(go=True, unload=False)
+with q.cv:
+    j.status, j.pause = "queued", False
+    q.cv.notify_all()
+until(lambda: j.status == "running")
+C.update(go=False, unload=True, why="先讓別的功能做")
+until(dispatch.hold)
+time.sleep(4)
+ck("一般的先讓：準備中的不打斷", j.status == "running")
+C["now"] = 1
+ck("馬上停：準備中的也停、放回排隊、不算失敗", until(lambda: j.status == "queued", 8) and j.retries == 0, j.status)
+C["now"] = 0
+jobs.run_video = keep_run
+C.update(go=True, unload=False, why="")
+ck("馬上停之後放行：自己接著做", until(lambda: j.status == "running" and F[1] > n1 + 40))
 dispatch.HOLD_RELEASE_S = 3
 C.update(go=False, hold=True, why="在效能調度按了「先停」")
 ck("停太久（10 分鐘）：放回排隊", until(lambda: j.status == "queued"))
@@ -171,7 +198,11 @@ ck("熱更新：舊模組改用新的，不會又建一個舊的出來", old_.D(
 core.settings()["stuck_minutes"] = 30              # （假的轉檔沒有進度數字：上面測完「不算卡住」就放寬）
 cpucap.MINE = ("ffmpeg", "ffprobe", "python")      # 測試用 python 假裝 FFmpeg
 burn = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(NC)]
+cpucap.start()
+time.sleep(3.2)
 C.update(cpu=50, share=100)
+until(lambda: dispatch.cpu_share() == 50)
+ck("CPU 份量變小：收到後 1 秒內就擋好", until(lambda: (cpucap._S["cores"] or NC) == cpucap.cores_for(50, NC), 1.0))
 ck("CPU：照分到的核心數擋", until(lambda: (cpucap.tick(), time.sleep(0.3), (cpucap._S["cores"] or NC) == cpucap.cores_for(50, NC) and dispatch.cpu_share() == 50)[-1], 20), str(cpucap._S["cores"]))
 for _ in range(4):
     time.sleep(1.5)

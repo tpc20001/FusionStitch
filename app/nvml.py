@@ -86,9 +86,13 @@ def _cards(lib) -> list:
         if lib.nvmlDeviceGetHandleByIndex_v2(ctypes.c_uint(i), ctypes.byref(h)) != 0:
             continue
         b = ctypes.create_string_buffer(96)
-        nm = b.value.decode("utf-8", "ignore") if lib.nvmlDeviceGetName(h, b, ctypes.c_uint(96)) == 0 else ""
+        lib.nvmlDeviceGetName(h, b, ctypes.c_uint(96))
         m = _get(lib, "nvmlDeviceGetMemoryInfo", h, t=_Mem)
-        out.append({"h": h, "name": b.value.decode("utf-8", "ignore") or nm, "total": m.total if m else 0})
+        ub = ctypes.create_string_buffer(96)
+        f = getattr(lib, "nvmlDeviceGetUUID", None)
+        if f is not None:
+            f(h, ub, ctypes.c_uint(96))
+        out.append({"h": h, "uuid": ub.value.decode("ascii", "ignore"), "name": b.value.decode("utf-8", "ignore"), "total": m.total if m else 0})
     return out
 
 
@@ -134,6 +138,20 @@ def read(machine: str = "") -> dict | None:
                 "clock": _val(_get(lib, "nvmlDeviceGetClockInfo", h, zero)),
                 "clock_max": _val(_get(lib, "nvmlDeviceGetMaxClockInfo", h, zero)),
                 "pstate": f"P{ps.value}" if ps is not None and 0 <= ps.value < 16 else "", "tr": tr.value if tr is not None else None}
+
+
+def pin(machine: str = "") -> str:
+    """兩張卡以上：讓之後開的 FFmpeg（解碼、壓縮）固定用跟這台同名的那張，不會跑到另一張去. 回用哪一張（不用動回空字串）."""
+    if os.environ.get("CUDA_VISIBLE_DEVICES"):
+        return ""
+    with _L:
+        lib = _open()
+        cs = _cards(lib) if lib else []
+    same = [c for c in cs if machine and machine in c["name"]]
+    if len(cs) < 2 or len(same) != 1 or not same[0]["uuid"].startswith("GPU-"):
+        return ""
+    os.environ["CUDA_VISIBLE_DEVICES"] = same[0]["uuid"]
+    return same[0]["name"]
 
 
 def which_machine() -> str:

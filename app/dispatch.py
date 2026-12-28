@@ -371,6 +371,15 @@ def forced(aid: str = ACT) -> int:
         return 0
 
 
+def stop_now(aid: str = ACT) -> bool:
+    """中央說「要馬上停」（now＝1：1060 在忙、實驗室要整張卡）：能停在原地就停，不能的停掉、之後重跑."""
+    d = _S["d"]
+    try:
+        return d is not None and not d.go(aid) and bool(d._a(aid).get("now"))
+    except Exception:
+        return False
+
+
 def limit(aid: str) -> int:
     """使用者在調度設的速度上限（MB/s；0＝沒設）."""
     d = _S["d"]
@@ -395,6 +404,12 @@ def _after_reply(d) -> None:
         return
     fresh = d.ok_t != _S.get("ok_seen")                    # 這一次真的有拿到新的回答（斷線時不算）
     _S["ok_seen"] = d.ok_t
+    if fresh:
+        cs = d.cpu_share() if d.mode() == "central" else None
+        if cs != _S.get("cs_seen"):                        # CPU 份量變了：馬上照新的，不等下一輪
+            _S["cs_seen"] = cs
+            import cpucap
+            cpucap.WAKE.set()
     st = _S.setdefault("st", {})
     seen = dict(core.cfg("sched_force_seen") or {})
     for aid in IDS:
